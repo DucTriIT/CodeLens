@@ -158,7 +158,18 @@ Cách dùng:
 - **AI thiết kế bộ ảnh:** viết caption trước, rồi mỗi phần của caption ứng với đúng một ảnh, cùng thứ tự.
 - **Sửa ảnh này bằng lời:** chọn một ảnh rồi nhắn, ví dụ "bớt chữ, thêm màn hình điện thoại báo trừ tiền 2 lần". Chỉ ảnh đó được dựng lại.
 - Sửa được mô tả của từng ảnh (đăng kèm ảnh đó), caption, thứ tự ảnh, và cả HTML nếu muốn sửa tay.
-- **Tạo nhanh (không AI):** dựng bộ ảnh từ kịch bản theo một mẫu kiểu Swiss editorial: nhãn phần, số trang lớn cạnh tiêu đề, các ý đánh số có đường kẻ, và một hàng ô icon lấy từ các thành phần của cảnh. Không tốn AI.
+- **Tạo nhanh (không AI):** dựng bộ ảnh từ kịch bản, mỗi ảnh một bố cục chọn theo chính cảnh đó, và khối chính tự giãn cho đầy ảnh. Không tốn AI.
+
+  | Bố cục | Dùng khi cảnh là |
+  |---|---|
+  | Khung terminal | cảnh code, hoặc tiêu đề có lệnh đặt trong dấu sao (`*git push*`) |
+  | So sánh 2 cột | cảnh so sánh, trước và sau |
+  | Sơ đồ luồng | cảnh dòng chảy có các đối tượng đặt tên; mũi tên mang nhãn của cảnh |
+  | Các bước | cảnh các tầng, hoặc cảnh mô phỏng thuật toán (lấy lời đọc từng bước) |
+  | Khối thẻ | cảnh có từ 3 đối tượng |
+  | Câu chốt | cảnh tiêu đề: một câu lớn và các ý phụ |
+
+  Hai ảnh liền nhau không dùng cùng một bố cục nếu cảnh còn hợp với bố cục khác. Ảnh đầu là bìa kèm mục lục, ảnh cuối là lời mời làm thử. Nút **Đổi bố cục** chuyển ảnh đang chọn sang bố cục kế tiếp hợp với cảnh của nó.
 - **Model tạo ảnh:** chọn riêng trong khung bộ ảnh (hoặc ở tab Lịch & logo, mục "Thiết kế bộ ảnh"), tách khỏi model viết kịch bản. Model nhẹ rẻ hơn nhưng thiết kế thường đơn giản hơn.
 - **Tải bộ ảnh (.zip):** các file `01.jpg`… kèm `caption-va-mo-ta.txt`.
 - **Tải clip ảnh cho Reels (.mp4):** ghép các ảnh thành clip dọc 1080×1920 không có âm thanh, mỗi ảnh 3–8 giây.

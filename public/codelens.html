@@ -364,7 +364,7 @@ a.btn { text-decoration: none; color: inherit; }
     <div class="car-grid">
       <canvas id="car-prev" width="540" height="675" aria-label="Xem trước ảnh đang chọn"></canvas>
       <div class="car-fields">
-        <div class="row"><b id="car-pos"></b><button class="btn small" id="car-up">← Lên trước</button><button class="btn small" id="car-down">Ra sau →</button><button class="btn small" id="car-add">Thêm ảnh</button><button class="btn small ghost danger" id="car-del">Xóa ảnh</button></div>
+        <div class="row"><b id="car-pos"></b><button class="btn small" id="car-up">← Lên trước</button><button class="btn small" id="car-down">Ra sau →</button><button class="btn small" id="car-layout" title="Đổi sang bố cục khác hợp với cảnh này (chỉ cho ảnh tạo nhanh, không dùng AI)">Đổi bố cục</button><button class="btn small" id="car-add">Thêm ảnh</button><button class="btn small ghost danger" id="car-del">Xóa ảnh</button></div>
         <label class="f"><span>Sửa ảnh này bằng lời</span><textarea id="car-ask" rows="2" placeholder="Ví dụ: bớt chữ, thêm màn hình điện thoại báo trừ tiền 2 lần, tô đỏ dòng sai"></textarea></label>
         <div class="row"><button class="btn primary" id="car-edit">AI sửa ảnh này</button><span class="hint" id="car-edit-msg"></span></div>
         <label class="f"><span>Mô tả của ảnh này (đăng kèm từng ảnh)</span><textarea id="car-desc" rows="2"></textarea></label>
@@ -2654,7 +2654,7 @@ const SLIDE_CSS = `
 *{box-sizing:border-box;margin:0;padding:0}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;font-family:"Be Vietnam Pro","Segoe UI",system-ui,sans-serif;color:#0B1730;background:#EEF6FF;font-size:34px;line-height:1.35;font-weight:500}
 .slide.bare{background:transparent}
-.bgfx{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(760px 760px at 1000px 60px,rgba(77,184,255,.30),rgba(77,184,255,0)),linear-gradient(rgba(14,111,208,.055) 2px,transparent 2px) 0 0/90px 90px,linear-gradient(90deg,rgba(14,111,208,.055) 2px,transparent 2px) 0 0/90px 90px}
+.bgfx{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(820px 760px at 1040px 20px,rgba(77,184,255,.34),rgba(77,184,255,0) 70%),radial-gradient(760px 700px at -60px 1400px,rgba(129,140,248,.24),rgba(129,140,248,0) 70%),radial-gradient(620px 560px at 1120px 1120px,rgba(45,212,191,.16),rgba(45,212,191,0) 70%),linear-gradient(rgba(14,111,208,.055) 2px,transparent 2px) 0 0/90px 90px,linear-gradient(90deg,rgba(14,111,208,.055) 2px,transparent 2px) 0 0/90px 90px}
 .chrome-logo{position:absolute;left:60px;top:44px;height:84px;padding:0 22px;border-radius:18px;background:#0B1120;display:flex;align-items:center;gap:12px;color:#3FE0F5;font-weight:800;font-size:32px}
 .chrome-logo img{height:60px;display:block}
 .chrome-page{position:absolute;right:60px;top:66px;font-weight:700;font-size:28px;color:#0E6FD0}
@@ -2723,6 +2723,67 @@ table.t tr.hi td{background:rgba(77,184,255,.30);font-weight:800}table.t tr.bad 
 .sw-icons{display:flex;gap:20px;margin-top:auto}
 .sw-ic{flex:1 1 0;min-width:0;background:#fff;border:2.5px solid #C6DBF5;border-radius:20px;padding:22px 12px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;font-weight:700;font-size:26px;text-align:center;line-height:1.2}
 .sw-ic img{width:104px;height:104px;display:block}
+.q{flex:1 0 auto;display:flex;flex-direction:column;gap:22px;position:relative;--a:#0E6FD0;--a2:#4DB8FF;--as:#DCEBFC}
+.q.a1{--a:#0C8F7E;--a2:#2ED3B7;--as:#D3F5EE}.q.a2{--a:#6247D8;--a2:#A48BFF;--as:#EAE4FF}.q.a3{--a:#C85A06;--a2:#FFA347;--as:#FFE8D0}
+.q>*{position:relative}
+.q-wm{position:absolute!important;right:0;bottom:0;width:420px;height:420px;opacity:.07}
+.q-kick{display:flex;align-items:center;gap:14px;font-weight:800;font-size:26px;letter-spacing:3px;text-transform:uppercase;color:var(--a)}
+.q-kick b{background:var(--a);color:#fff;border-radius:12px;padding:4px 16px;letter-spacing:1px;font-size:28px}
+.q-h{font-weight:800;font-size:78px;line-height:1.1;letter-spacing:-1px}.q-h.xl{font-size:92px}.q-h.sm{font-size:62px}.q-h.xs{font-size:50px}
+.q-h mark{background:var(--a2)}
+.q-sub{font-size:35px;color:#52627D;font-weight:600;line-height:1.3}
+.q-g{background:rgba(255,255,255,.88);border:2px solid rgba(255,255,255,.96);border-radius:28px;box-shadow:0 0 0 1.5px rgba(198,219,245,.9),0 18px 36px -14px rgba(15,23,42,.2);padding:24px 28px}
+.q-note{font-size:34px;font-weight:600;line-height:1.32;flex:1 1 0;display:flex;align-items:center}
+.q-row{display:flex;gap:20px}
+.q-ic{width:84px;height:84px;border-radius:22px;background:var(--as);display:flex;align-items:center;justify-content:center;flex:none}
+.q-ic img{width:58px;height:58px;display:block}.q-ic.lg{width:124px;height:124px;border-radius:32px}.q-ic.lg img{width:90px;height:90px}
+.q-n{font-weight:800;font-size:34px;color:var(--a);letter-spacing:1px;flex:none}
+.q-bento{flex:1 0 auto;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:20px}
+.q-bento.one{grid-template-columns:1fr}.q-bento.few .q-tile{font-size:38px;line-height:1.28}.q-bento.few .q-tile b{font-size:42px}.q-bento.few .q-n{font-size:46px}.q-bento.few .q-ic{width:112px;height:112px;border-radius:28px}.q-bento.few .q-ic img{width:80px;height:80px}.q-bento.feat{grid-template-rows:auto}
+.q-tile{display:flex;flex-direction:column;justify-content:center;gap:14px;font-size:30px;font-weight:600;line-height:1.3;min-height:0}
+.q-tile b{display:block;font-weight:800;font-size:33px;color:#0B1730;margin-bottom:4px}
+.q-tile.row,.q-tile.wide{flex-direction:row;align-items:center;gap:26px}
+.q-tile.wide{grid-column:1/-1}
+.q-tile.fill{padding:30px 32px;background:var(--a);color:#fff;border-color:transparent;box-shadow:0 20px 40px -14px rgba(15,23,42,.4);font-size:40px;font-weight:800;line-height:1.2}
+.q-tile.fill .q-ic{background:#fff}
+.q-quote{font-size:50px;font-weight:800;line-height:1.22;border-left:14px solid var(--a);border-radius:10px 28px 28px 10px;padding:30px 32px}
+.q-icons{display:flex;gap:20px}
+.q-chip{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:14px;font-weight:700;font-size:28px;text-align:center;padding:26px 14px}
+.q-toc{flex:1 0 auto;display:flex;flex-direction:column;justify-content:space-evenly;gap:12px}
+.q-toc .lab{font-weight:800;font-size:25px;letter-spacing:3px;text-transform:uppercase;color:var(--a)}
+.q-toc .it{display:flex;align-items:center;gap:22px;font-size:33px;font-weight:700;text-transform:uppercase}
+.q-toc .it b{flex:none;width:76px;height:60px;border-radius:14px;background:var(--as);color:var(--a);display:flex;align-items:center;justify-content:center;font-size:30px}
+.q-vs{flex:1 0 auto;display:grid;grid-template-columns:1fr 1fr;gap:22px;position:relative}
+.q-side{display:flex;flex-direction:column;gap:20px;border-radius:28px;padding:28px 24px;min-height:0;justify-content:center}
+.q-side.l{background:rgba(241,245,249,.94);border:2px solid #D5DEEA;color:#475569}
+.q-side.r{background:var(--a);color:#fff;box-shadow:0 20px 40px -14px rgba(15,23,42,.45)}
+.q-side.r .q-ic{background:#fff}.q-side.l .q-ic{background:#E2E8F0}
+.q-side .lab{font-weight:800;font-size:30px;letter-spacing:4px;text-transform:uppercase;opacity:.85}
+.q-side .it{display:flex;align-items:center;gap:16px;font-size:31px;font-weight:800;line-height:1.22}
+.q-side .tx{font-size:30px;font-weight:500;line-height:1.34;padding-top:18px;border-top:2px solid rgba(100,116,139,.3)}
+.q-side.r .tx{border-top-color:rgba(255,255,255,.35)}
+.q-vsb{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;background:#0B1120;color:#fff;font-weight:800;font-size:28px;display:flex;align-items:center;justify-content:center;border:5px solid #EEF6FF}
+.q-flow{flex:1 0 auto;display:flex;flex-direction:column;justify-content:space-between}
+.q-node{display:flex;align-items:center;gap:22px;font-size:34px;font-weight:800;padding:18px 24px;position:relative}
+.q-node.hot{box-shadow:0 0 0 5px var(--a2),0 18px 36px -14px rgba(15,23,42,.3)}
+.q-mk{position:absolute;right:22px;top:50%;margin-top:-28px;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px}
+.q-mk.ok{background:#12A970}.q-mk.bad{background:#E5484D}
+.q-arrow{display:flex;align-items:center;gap:16px;color:var(--a);font-weight:700;font-size:27px;padding:6px 0 6px 50px;flex:none}
+.q-flow.h{flex:none;flex-direction:row;align-items:stretch;justify-content:space-between}
+.q-flow.h .q-node{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;text-align:center;font-size:30px;padding:28px 12px;gap:16px}
+.q-flow.h .q-arrow{flex-direction:column;justify-content:center;padding:0 8px;font-size:22px;gap:6px;max-width:120px;text-align:center}
+.q-term{flex:1 0 auto}
+.q-term .body{display:flex;flex-direction:column;justify-content:center;padding:30px 26px}
+.q-term.big .ln{font-size:33px;padding:7px 16px}
+.q-steps{flex:1 0 auto;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+.q-steps:before{content:"";position:absolute;left:37px;top:44px;bottom:44px;width:4px;border-radius:2px;background:var(--a2);opacity:.55}
+.q-step{display:flex;gap:22px;align-items:center;position:relative;flex:1 0 auto}
+.q-step .n{width:78px;height:78px;border-radius:50%;background:var(--a);color:#fff;font-weight:800;font-size:36px;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 8px var(--as)}
+.q-step .t{flex:1 1 0;min-width:0;align-self:stretch;display:flex;align-items:center;gap:22px;font-size:30px;font-weight:600;line-height:1.3;padding:18px 24px}
+.q-step .t b{display:block;font-weight:800;font-size:33px}.q-steps.few .t{font-size:35px}.q-steps.few .t b{font-size:40px}
+.q-cells{display:flex;gap:10px;justify-content:center}
+.q-cell{flex:1 1 0;max-width:96px;height:88px;border-radius:16px;background:#fff;border:3px solid #9CC8F2;display:flex;align-items:center;justify-content:center;font:800 36px ui-monospace,Menlo,Consolas,monospace}
+.q-cell.hi{background:var(--a2);border-color:var(--a)}
 `;
 const esc2 = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const accentHtml = (t) => esc2(t).replace(/\*([^*]+)\*/g, "<mark>$1</mark>");
@@ -2771,6 +2832,28 @@ function slideFontCss() {
     catch (e) { return ""; }
   }))).then(a => a.join("\n"));
   return fontCssP;
+}
+// The first image that uses an embedded font weight was drawn before the browser had decoded that font, and its text
+// came out blank. Before the first real image, draw a throwaway one with every weight until every line shows ink.
+let slideFontsWarmP = null;
+function slideFontsWarm(fontCss) {
+  if (slideFontsWarmP || !fontCss) return slideFontsWarmP || Promise.resolve();
+  slideFontsWarmP = (async () => {
+    const lines = [400, 500, 600, 700, 800].flatMap(w => [`<p style="font-weight:${w}">Hamburgefonstiv 0123</p>`, `<p style="font-weight:${w}">Ặ ệ ổ ữ ờ đ ẵ ự</p>`]);
+    const h = lines.length * 40;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${h}"><foreignObject x="0" y="0" width="600" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fontCss}p{margin:0;height:40px;font-family:"Be Vietnam Pro";font-size:28px;line-height:40px;color:#000}</style>${lines.join("")}</div></foreignObject></svg>`;
+    for (let k = 0; k < 12; k++) {
+      const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      try { await img.decode(); } catch (e) { return; }
+      const cv = document.createElement("canvas"); cv.width = 600; cv.height = h; const c = cv.getContext("2d", { willReadFrequently: true });
+      c.fillStyle = "#fff"; c.fillRect(0, 0, 600, h); c.drawImage(img, 0, 0);
+      const d = c.getImageData(0, 0, 600, h).data; let all = true;
+      for (let l = 0; l < lines.length && all; l++) { let ink = false; for (let y = l * 40 + 6; y < l * 40 + 36 && !ink; y += 2) for (let x = 0; x < 600; x += 2) if (d[(y * 600 + x) * 4] < 120) { ink = true; break; } all = ink; }
+      if (all) return;
+      await new Promise(r => setTimeout(r, 120));
+    }
+  })();
+  return slideFontsWarmP;
 }
 // AI-written HTML goes through this before it is drawn: no scripts, no outside resources, valid XML out.
 const iconUrlCache = new Map();
@@ -2833,7 +2916,7 @@ async function renderSlide(set, i, o = {}) {
   const key = JSON.stringify([sl.html, i, n, !!o.bare, set.label, logoState.assetId || "", (set.shotUrls || []).map(u => u.length)]);
   let img = slideCache.get(key);
   if (!img) {
-    await ensureFonts(); const fontCss = await slideFontCss();
+    await ensureFonts(); const fontCss = await slideFontCss(); await slideFontsWarm(fontCss);
     let inner; try { inner = cleanSlideHtml(sl.html, set.shotUrls || []); } catch (e) { inner = `<p class="lead">Không đọc được HTML của ảnh này.</p>`; }
     const xhtml = slideXhtml(inner, i, n, { fit: slideFit(inner), bare: o.bare, fontCss, label: set.label });
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CW}" height="${CH}" viewBox="0 0 ${CW} ${CH}"><foreignObject x="0" y="0" width="${CW}" height="${CH}">${xhtml}</foreignObject></svg>`;
@@ -2906,23 +2989,106 @@ function algoCaption(s, tags) {
     s.sourceUrl ? `Đề bài: ${s.sourceUrl}` : "", "",
     "Tuần sau bạn muốn mình giải bài nào? 👇", "", tagList.join(" ")].filter((l, i, a) => l !== "" || (i > 0 && a[i - 1] !== "")).join("\n").trim();
 }
+/* ---- the "no AI" image set: one layout per kind of scene, picked from the scene itself ----
+   bento (tiles), split (two columns), flow (boxes and arrows), terminal (code window), steps (numbered timeline),
+   statement (one big line). Each fills the image: its main block stretches, so a short scene leaves no empty half. */
+const QUICK_NAMES = { bento: "khối thẻ", split: "so sánh 2 cột", flow: "sơ đồ luồng", terminal: "khung terminal", steps: "các bước", statement: "câu chốt" };
+const qPlain = (t) => String(t || "").replace(/\*/g, "").trim();
+const qClip = (t, n) => { t = qPlain(t); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
+const qSentences = (t, n = 3) => String(t || "").split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, n);
+const qTwo = (n) => String(n).padStart(2, "0");
+const qActors = (sc) => { const seen = new Set(); return (sc.actors || []).filter(x => x.icon && !seen.has(x.icon + "|" + x.label) && seen.add(x.icon + "|" + x.label)).slice(0, 6); };
+const qIcon = (name, cls = "") => `<div class="q-ic ${cls}"><img src="icon:${esc2(name)}" alt=""/></div>`;
+const Q_CMD = /^(sudo|qm|pct|npm|npx|pnpm|yarn|git|docker|kubectl|helm|apt|apt-get|yum|dnf|brew|curl|wget|ssh|scp|systemctl|journalctl|netplan|pip|python3?|node|go|cargo|make|terraform|ansible|psql|mysql|redis-cli|nginx|chmod|chown|grep|tail)\s+\S/i;
+// A command quoted in the heading or subtitle (*git push*) is enough to show a terminal.
+const quickCommands = (sc) => [...(String(sc.subtitle || "") + " " + String(sc.heading || "")).matchAll(/\*([^*]+)\*/g)].map(m => m[1].trim()).filter(t => Q_CMD.test(t)).slice(0, 4);
+// The layouts that suit a scene, best first.
+function quickCandidates(sc) {
+  const a = qActors(sc).filter(x => qPlain(x.label)), out = [];
+  if ((sc.layout === "code" && sc.code) || quickCommands(sc).length) out.push("terminal");
+  if (sc.layout === "compare" || sc.layout === "before-after") out.push("split");
+  if (isSim(sc.layout) && (sc.steps || []).length) out.push("steps");
+  if (sc.layout === "flow" && a.length >= 2) out.push("flow");
+  if (sc.layout === "stack" && a.length >= 2) out.push("steps");
+  if (a.length >= 3) out.push("bento");
+  if (a.length >= 2 && sc.layout !== "compare" && sc.layout !== "before-after") out.push("flow");
+  out.push("statement", "bento", "steps");
+  if (a.length >= 2) out.push("split");
+  return [...new Set(out)];
+}
+const Q_ARROW_D = '<svg width="34" height="46" viewBox="0 0 34 46" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v36M5 28l12 13 12-13"/></svg>';
+const Q_ARROW_R = '<svg width="54" height="34" viewBox="0 0 54 34" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h44M36 5l13 12-13 12"/></svg>';
+function quickSlideHtml(s, idx, layout, no) {
+  const sc = s.scenes[idx]; if (!sc) return "";
+  const head = sc.heading || s.title; const sub = qPlain(sc.subtitle); const pts = qSentences(narrationText(sc), 4); const acts = qActors(sc);
+  const len = qPlain(head).length; const hCls = len > 34 ? " xs" : len > 20 ? " sm" : "";
+  const top = `<div class="q-kick"><b>${qTwo(no)}</b><span>${esc2(PARTS[sc.part] || "Thân bài")}</span></div><div class="q-h${hCls}">${accentHtml(head)}</div>${sub ? `<div class="q-sub">${esc2(sub)}</div>` : ""}`;
+  const card = (t, extra = "") => `<div class="q-g q-note${extra}">${esc2(t)}</div>`;
+  let main = "", wm = acts[0] ? acts[0].icon : "";
+  if (layout === "terminal") {
+    const cmds = quickCommands(sc); const lines = sc.layout === "code" && sc.code ? codeLines(sc) : cmds.map(c => ({ hi: true, text: "$ " + c }));
+    const wide = Math.max(0, ...lines.map(l => l.text.length)) > 38;
+    main = `<div class="window dark q-term${wide ? "" : " big"}"><div class="bar"><i></i><i></i><i></i><span class="url">${esc2(sc.codeTitle || "terminal")}</span></div><div class="body">${lines.map(l => `<div class="ln${l.hi ? " ok" : ""}">${esc2(l.text) || "&#160;"}</div>`).join("")}</div></div>${pts.length ? `<div class="q-row">${pts.slice(0, 2).map(t => card(qClip(t, 150))).join("")}</div>` : ""}`;
+    wm = "code";
+  } else if (layout === "split") {
+    const all = (sc.actors || []).filter(x => x.label || x.icon); let L = all.filter(x => x.side === "L"), R = all.filter(x => x.side === "R");
+    if (!L.length || !R.length) { const h = Math.ceil(all.length / 2); L = all.slice(0, h); R = all.slice(h); }
+    const ba = sc.layout === "before-after";
+    const side = (cls, label, items, text) => `<div class="q-side ${cls}"><div class="lab">${esc2(label)}</div>${items.slice(0, 3).map(x => `<div class="it">${x.icon ? qIcon(x.icon) : ""}<span>${esc2(qPlain(x.label))}</span></div>`).join("")}${text ? `<div class="tx">${esc2(qClip(text, 150))}</div>` : ""}</div>`;
+    main = `<div class="q-vs">${side("l", sc.left || (ba ? "Trước" : "Cách A"), L, pts[0])}${side("r", sc.right || (ba ? "Sau" : "Cách B"), R, pts[1])}<div class="q-vsb">${ba ? "→" : "VS"}</div></div>${pts[2] ? card(qClip(pts[2], 170)) : ""}`;
+    wm = "";
+  } else if (layout === "flow") {
+    const nodes = (sc.actors || []).filter(x => qPlain(x.label)).slice(0, 5); const n = nodes.length;
+    const horiz = n <= 3 && nodes.every(x => qPlain(x.label).length <= 16);
+    const at = (x) => (sc.actors || []).indexOf(x); // links and marks point at the scene's own actor indexes
+    const label = (i) => { const a = at(nodes[i]), b = at(nodes[i + 1]); const l = (sc.links || []).find(k => (k.from === a && k.to === b) || (k.from === b && k.to === a)); return l ? qPlain(l.label) : ""; };
+    const hot = sc.mark ? sc.mark.index : sc.focus;
+    const node = (x, i) => `<div class="q-g q-node${at(x) === hot ? " hot" : ""}">${x.icon ? qIcon(x.icon, horiz ? "lg" : "") : ""}<span>${esc2(qPlain(x.label))}</span>${sc.mark && sc.mark.index === at(x) ? `<span class="q-mk ${sc.mark.type === "check" ? "ok" : "bad"}">${sc.mark.type === "check" ? "✓" : "✕"}</span>` : ""}</div>`;
+    main = `<div class="q-flow${horiz ? " h" : ""}">${nodes.map((x, i) => node(x, i) + (i < n - 1 ? `<div class="q-arrow">${horiz ? Q_ARROW_R : Q_ARROW_D}${label(i) ? `<span>${esc2(label(i))}</span>` : ""}</div>` : "")).join("")}</div>${horiz ? `<div class="q-bento one${pts.length <= 2 ? " few" : ""}">${pts.slice(0, 3).map((t, k) => `<div class="q-g q-tile row"><span class="q-n">${qTwo(k + 1)}</span><span>${esc2(qClip(t, 170))}</span></div>`).join("")}</div>` : pts[0] ? card(qClip(pts[0], 170)) : ""}`;
+    wm = "";
+  } else if (layout === "steps") {
+    let items = [], cells = "";
+    if (isSim(sc.layout) && (sc.steps || []).length) {
+      const st = sc.steps; const pick = st.length <= 4 ? st : [0, 1, 2, 3].map(k => st[Math.round(k * (st.length - 1) / 3)]);
+      items = pick.map(x => ({ t: qClip(x.say, 150) }));
+      if (sc.layout === "array" && (sc.cells || []).length) { const last = st[st.length - 1] || {}; cells = `<div class="q-cells">${sc.cells.slice(0, 10).map((v, i) => `<div class="q-cell${(last.hi || []).includes(i) ? " hi" : ""}">${esc2(v)}</div>`).join("")}</div>`; }
+    } else if (acts.length >= 2) items = acts.slice(0, 5).map((x, k) => ({ icon: x.icon, b: qPlain(x.label), t: pts[k] ? qClip(pts[k], 120) : "" }));
+    else items = pts.map(t => ({ t: qClip(t, 170) }));
+    main = `${cells}<div class="q-steps${items.length <= 3 && items.every(x => (x.t || "").length < 110) ? " few" : ""}">${items.map((x, k) => `<div class="q-step"><div class="n">${k + 1}</div><div class="q-g t">${x.icon ? qIcon(x.icon) : ""}<div>${x.b ? `<b>${esc2(x.b)}</b>` : ""}${x.t ? `<span>${esc2(x.t)}</span>` : ""}</div></div></div>`).join("")}</div>`;
+  } else if (layout === "statement") {
+    const quote = pts[0] || sub || qPlain(head); const rest = pts.slice(1, 4);
+    main = `<div class="q-g q-quote">${esc2(qClip(quote, 190))}</div>${rest.length ? `<div class="q-bento one${rest.length <= 2 ? " few" : ""}">${rest.map((t, k) => `<div class="q-g q-tile row">${acts[k] ? qIcon(acts[k].icon) : `<span class="q-n">${qTwo(k + 1)}</span>`}<span>${esc2(qClip(t, 170))}</span></div>`).join("")}</div>` : acts.length ? `<div class="q-icons">${acts.slice(0, 4).map(x => `<div class="q-g q-chip">${qIcon(x.icon, "lg")}<span>${esc2(qPlain(x.label))}</span></div>`).join("")}</div>` : ""}`;
+  } else { // bento
+    const feat = acts[0]; const tiles = []; const others = acts.slice(1, 5);
+    const n = Math.max(Math.min(pts.length, 4), Math.min(others.length, 4));
+    for (let k = 0; k < n; k++) tiles.push({ icon: others[k] && others[k].icon, b: others[k] ? qPlain(others[k].label) : "", t: pts[k] ? qClip(pts[k], 130) : "" });
+    main = `<div class="q-bento${feat ? " feat" : ""}${tiles.length <= 2 ? " few" : ""}">${feat ? `<div class="q-g q-tile wide fill">${qIcon(feat.icon, "lg")}<span>${esc2(qPlain(feat.label) || qClip(sub || pts[0], 110))}</span></div>` : ""}${tiles.map((x, k) => `<div class="q-g q-tile${tiles.length % 2 && k === tiles.length - 1 ? " wide row" : ""}">${x.icon ? qIcon(x.icon) : `<span class="q-n">${qTwo(k + 1)}</span>`}<div>${x.b ? `<b>${esc2(x.b)}</b>` : ""}${x.t ? `<span>${esc2(x.t)}</span>` : ""}</div></div>`).join("")}</div>`;
+    wm = "";
+  }
+  return `<div class="q a${no % 4}" data-q="${idx}:${layout}:${no}">${wm && ICONS[wm] ? `<img class="q-wm" src="icon:${esc2(wm)}" alt=""/>` : ""}${top}${main}</div>`;
+}
 function quickSlides(s) {
-  const plain = (t) => String(t || "").replace(/\*/g, "").trim();
-  const sentences = (t) => String(t || "").split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, 3);
   const body = s.scenes.map((sc, i) => ({ sc, i })).filter(x => x.sc.layout !== "outro");
   const first = body[0], rest = body.slice(1);
   const pick = rest.length <= 5 ? rest : [0, 1, 2, 3, 4].map(k => rest[Math.round(k * (rest.length - 1) / 4)]);
-  const two = (n) => String(n).padStart(2, "0");
-  const icons = (sc) => { const seen = new Set(); const a = (sc ? sc.actors : []).filter(x => x.icon && !seen.has(x.icon + x.label) && seen.add(x.icon + x.label)).slice(0, 4); return a.length ? `<div class="sw-icons">${a.map(x => `<div class="sw-ic"><img src="icon:${esc2(x.icon)}" alt=""/><span>${esc2(plain(x.label))}</span></div>`).join("")}</div>` : ""; };
-  const list = (arr) => arr.length ? `<div class="sw-list">${arr.map((t, k) => `<div class="sw-item"><div class="sw-ix">${two(k + 1)}</div><div class="sw-tx">${esc2(t)}</div></div>`).join("")}</div>` : "";
-  const page = (no, part, head, sub, points, sc) => `<div class="sw-dots"></div><div class="sw-part">${esc2(part)}</div><div class="sw-head"><div class="sw-no">${two(no)}</div><div class="sw-vr"></div><h1>${accentHtml(head)}</h1></div>${sub ? `<div class="sw-sub">${esc2(sub)}</div>` : ""}${list(points)}${icons(sc)}`;
   const algo = s.format === "algo";
-  const slides = [{ html: page(1, algo ? `${s.concept || "Thuật toán"} · giải chi tiết` : `${s.category || "Tech"} · case study`, first ? first.sc.heading || s.title : s.title, plain(s.hook), first ? sentences(narrationText(first.sc)) : [], first && first.sc), description: plain(s.hook) || s.title }];
-  pick.forEach((x, k) => slides.push({ html: page(k + 2, PARTS[x.sc.part] || "Thân bài", x.sc.heading, plain(x.sc.subtitle), sentences(narrationText(x.sc)), x.sc), description: narrationText(x.sc) || plain(x.sc.subtitle) }));
-  if (algo) slides.push({ html: page(slides.length + 1, "Tới lượt bạn", "Tự *code lại* bài này", s.sourceUrl ? `Đề bài: ${s.sourceUrl}` : "", ["Đóng clip, tự viết lại lời giải không nhìn code.", "Chạy tay thuật toán trên một input nhỏ khác.", "Làm thêm một bài cùng dạng để nhớ lâu."], { actors: [{ icon: "code", label: "Tự code" }, { icon: "search", label: "Chạy tay" }, { icon: "check", label: "Bài cùng dạng" }] }), description: "Tuần sau bạn muốn mình giải bài nào? Bình luận nhé." });
-  else slides.push({ html: page(slides.length + 1, "Tới lượt bạn", "Hệ thống của bạn *đã chặn* lỗi này chưa?", s.concept ? `Từ khóa để tìm hiểu thêm: ${plain(s.concept)}` : "", ["Xem lại luồng xử lý này trong hệ thống của bạn.", "Thử tái hiện tình huống trên môi trường test.", "Bình luận cách team bạn đang xử lý nhé."], { actors: [{ icon: "search", label: "Kiểm tra" }, { icon: "bug", label: "Tái hiện" }, { icon: "check", label: "Chặn lỗi" }] }), description: "Bạn đã gặp tình huống này chưa? Kể mình nghe ở phần bình luận." });
+  // cover: the hook, the scene's icons, and what the next images are about
+  const fa = first ? qActors(first.sc).slice(0, 3) : []; const hook = qPlain(s.hook) || (first ? qPlain(first.sc.subtitle) : "");
+  const headline = first ? first.sc.heading || s.title : s.title; const hl = qPlain(headline).length;
+  const cover = `<div class="q a0" data-q="cover">${fa[0] ? `<img class="q-wm" src="icon:${esc2(fa[0].icon)}" alt=""/>` : ""}<div class="q-kick"><b>${esc2(s.category || "Tech")}</b><span>${esc2(algo ? "giải chi tiết" : (FORMATS[s.format] || "case study").replace(/\s*\(.*$/, ""))}</span></div><div class="q-h${hl > 30 ? " sm" : " xl"}">${accentHtml(headline)}</div>${hook ? `<div class="q-sub">${esc2(hook)}</div>` : ""}${fa.length ? `<div class="q-icons">${fa.map(x => `<div class="q-g q-chip">${qIcon(x.icon, "lg")}${qPlain(x.label) ? `<span>${esc2(qPlain(x.label))}</span>` : ""}</div>`).join("")}</div>` : ""}<div class="q-g q-toc"><div class="lab">Trong bài này</div>${pick.slice(0, 4).map((x, k) => `<div class="it"><b>${qTwo(k + 2)}</b><span>${esc2(qClip(x.sc.heading, 46))}</span></div>`).join("")}</div></div>`;
+  const slides = [{ html: cover, description: hook || s.title }];
+  let prev = "";
+  pick.forEach((x, k) => {
+    const cands = quickCandidates(x.sc); const strong = cands[0] === "terminal" || cands[0] === "split";
+    const layout = strong ? cands[0] : cands.find(l => l !== prev) || cands[0]; prev = layout;
+    slides.push({ html: quickSlideHtml(s, x.i, layout, k + 2), description: narrationText(x.sc) || qPlain(x.sc.subtitle) });
+  });
+  const todo = algo ? [["code", "Tự code lại", "Đóng bài, viết lại lời giải không nhìn code."], ["search", "Chạy tay", "Chạy thuật toán trên một input nhỏ khác."], ["check", "Bài cùng dạng", "Làm thêm một bài cùng dạng để nhớ lâu."]]
+    : [["search", "Kiểm tra", "Xem lại luồng xử lý này trong hệ thống của bạn."], ["bug", "Tái hiện", "Thử tái hiện tình huống trên môi trường test."], ["check", "Chặn lỗi", "Bình luận cách team bạn đang xử lý nhé."]];
+  const ask = algo ? "Tuần sau bạn muốn mình giải bài nào?" : "Hệ thống của bạn đã chặn lỗi này chưa?";
+  slides.push({ html: `<div class="q a3" data-q="cta"><div class="q-kick"><b>${qTwo(slides.length + 1)}</b><span>Tới lượt bạn</span></div><div class="q-h sm">${accentHtml(algo ? "Tự *code lại* bài này" : "Thử ngay trên *hệ thống của bạn*")}</div>${!algo && s.concept ? `<div class="q-sub">Từ khóa để tìm hiểu thêm: ${esc2(qPlain(s.concept))}</div>` : ""}<div class="q-steps">${todo.map((x, k) => `<div class="q-step"><div class="n">${k + 1}</div><div class="q-g t">${qIcon(x[0])}<div><b>${esc2(x[1])}</b><span>${esc2(x[2])}</span></div></div></div>`).join("")}</div><div class="q-g q-tile wide fill"><span>${esc2(ask)} Bình luận nhé 👇</span></div></div>`, description: algo ? "Tuần sau bạn muốn mình giải bài nào? Bình luận nhé." : "Bạn đã gặp tình huống này chưa? Kể mình nghe ở phần bình luận." });
   const tags = ["#CodeLens", ...(HASHTAGS[s.category] || []), "#developer"];
-  const caption = algo ? algoCaption(s, tags) : [(plain(s.hook) || s.title) + " 👇", "", ...pick.map(x => `👉 ${plain(x.sc.subtitle) || plain(x.sc.heading)}`), "", "Hệ thống của bạn đã chặn lỗi này chưa? 👇", "", tags.join(" ")].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
+  const caption = algo ? algoCaption(s, tags) : [(hook || s.title) + " 👇", "", ...pick.map(x => `👉 ${qPlain(x.sc.subtitle) || qPlain(x.sc.heading)}`), "", ask + " 👇", "", tags.join(" ")].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
   return normCarousel({ caption, slides });
 }
 const SLIDE_GUIDE = `CÁCH DỰNG MỘT ẢNH (HTML):
@@ -4952,6 +5118,7 @@ function carFill() {
   $("car-pos").textContent = has ? `Ảnh ${car.sel + 1}/${car.slides.length}` : "Chưa có ảnh";
   $("car-desc").value = has ? sl.description : ""; $("car-html").value = has ? sl.html : ""; $("car-ask").value = ""; $("car-edit-msg").textContent = "";
   ["car-desc", "car-html", "car-ask", "car-up", "car-down", "car-del"].forEach(id => $(id).disabled = !has);
+  $("car-layout").disabled = !carQuickInfo(sl);
   $("car-edit").disabled = !has || !cap.sample;
   ["car-zip", "car-save", "car-post", "car-reel", "car-mp4"].forEach(id => $(id).disabled = !car.slides.length);
   carDrawSel();
@@ -5012,6 +5179,15 @@ $("car-model").addEventListener("change", async () => {
 $("car-close").addEventListener("click", () => { $("car-modal").hidden = true; });
 $("car-modal").addEventListener("click", (e) => { if (e.target.id === "car-modal") $("car-modal").hidden = true; });
 $("car-quick").addEventListener("click", () => { carSet(quickSlides(car.script)); $("car-msg").textContent = "Đã tạo nhanh từ kịch bản, không dùng AI."; });
+// Cycles one generated image through the layouts that suit its scene. The scene and layout are read from the image itself.
+function carQuickInfo(sl) { const m = sl && /data-q="(\d+):([a-z]+):(\d+)"/.exec(sl.html); return m ? { idx: +m[1], layout: m[2], no: +m[3] } : null; }
+$("car-layout").addEventListener("click", () => {
+  const sl = car.slides[car.sel]; const q = carQuickInfo(sl); const s = car.script && normScript(car.script);
+  if (!q || !s || !s.scenes[q.idx]) { toast("Chỉ đổi được bố cục của ảnh tạo nhanh (không tính ảnh bìa và ảnh cuối)."); return; }
+  const cands = quickCandidates(s.scenes[q.idx]); const next = cands[(cands.indexOf(q.layout) + 1) % cands.length];
+  sl.html = quickSlideHtml(s, q.idx, next, q.no); $("car-html").value = sl.html; carDrawThumbs(); carDrawSel();
+  $("car-msg").textContent = `Ảnh ${car.sel + 1}: bố cục “${QUICK_NAMES[next] || next}” (${cands.indexOf(next) + 1}/${cands.length}).`;
+});
 $("car-ai").addEventListener("click", async () => {
   if (!cap.sample) return; const b = $("car-ai"); b.disabled = true; $("car-msg").innerHTML = '<span class="spin"></span> Claude đang thiết kế từng ảnh, mất khoảng một đến hai phút…';
   try {
@@ -5410,6 +5586,6 @@ fillSelects(); renderLogoPanel(); renderList(); renderVoicePanel(); renderModelP
 ensureFonts().then(() => { pv.draw(); renderLogoPanel(); }); pv.draw();
 encInfo();
 initCaps();
-window.__codelens = { englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, carouselPrompt, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
+window.__codelens = { quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, carouselPrompt, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
 })();
 </script>
