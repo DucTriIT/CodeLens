@@ -3403,6 +3403,7 @@ Chỉ trả về JSON: {"items": [{"term": "...", "say": "..."}]}`, aiOpts("ligh
 }
 // Before a script is voiced: ask the AI how to say its new English terms and add them to the list. Words the AI turns
 // down are remembered so they are not asked about again. Any failure leaves the list as it was; the render goes on.
+const PRONOUNCE_WAIT_MS = 15000;
 let pronounceQueue = Promise.resolve();
 function autoPronounce(s) { const p = pronounceQueue.then(() => addPronunciations(s)).catch(() => 0); pronounceQueue = p; return p; }
 async function addPronunciations(s) {
@@ -3469,7 +3470,9 @@ async function prefetchVoices(s, opts, onStep) {
 async function prepareVoice(s, onStep, onNote) {
   if (!voiceOn() || !s.scenes.some(sc => narrationText(sc))) return { script: s, voices: null };
   if (onNote) onNote("Đang tìm cách đọc cho từ tiếng Anh mới");
-  const added = await autoPronounce(s);
+  // The render must not hang on this AI call (slow model, rate limit while another AI action runs): after 15 s it goes
+  // on with the list as it is. A late answer still lands in the list for the next render.
+  const added = await Promise.race([autoPronounce(s), new Promise(r => setTimeout(() => r(0), PRONOUNCE_WAIT_MS))]);
   if (onNote) onNote(added ? `Đã thêm cách đọc cho ${added} từ tiếng Anh` : "");
   const opts = voiceOpts(); const voices = [];
   await prefetchVoices(s, opts, onStep);
@@ -4538,7 +4541,7 @@ async function aiWrite(topic, category, sugIdx, format) {
     if (sugIdx !== undefined) { state.suggestions.splice(sugIdx, 1); renderSuggestions(); }
     $("ai-topic").value = "";
     setAiBusy(false, (out.parts > 1 ? `Chủ đề này được chia thành series ${out.parts} phần. ` : "") + `Đã viết “${saved.title}”` + (reviewed ? (issues.length ? `, AI đã tự sửa ${issues.length} điểm kỹ thuật.` : ", AI đã kiểm tra và không thấy lỗi kỹ thuật.") : ". Chưa kiểm tra lại được, hãy bấm “AI kiểm tra kỹ thuật”.") + " Xem trước và sửa nếu cần.");
-    state.editingId = saved.id; state.draft = clone(saved); state.dirty = false; renderEditor(); renderList(); pv.reset(); pv.play();
+    state.editingId = saved.id; state.draft = clone(saved); state.dirty = false; renderEditor(); renderList(); pv.reset(); if (!running()) pv.play();
   } catch (err) { setAiBusy(false, aiError(err)); }
 }
 
@@ -4555,7 +4558,7 @@ async function aiFromArticle() {
     const saved = out.saved[0]; const reviewed = out.allReviewed; const issues = { length: out.issuesTotal };
     saveArticleDraft({});
     state.articleMode = false; state.aiBusy = false;
-    state.editingId = saved.id; state.draft = clone(saved); state.dirty = false; renderEditor(); renderList(); pv.reset(); pv.play();
+    state.editingId = saved.id; state.draft = clone(saved); state.dirty = false; renderEditor(); renderList(); pv.reset(); if (!running()) pv.play();
     toast((out.parts > 1 ? `Bài viết được chia thành series ${out.parts} phần. ` : "") + `Đã tạo “${saved.title}” (${totalDur(saved).toFixed(0)} giây)` + (reviewed ? (issues.length ? `, AI đã sửa ${issues.length} điểm khi đối chiếu.` : ", khớp với bài viết.") : ". Chưa đối chiếu được, hãy bấm “AI kiểm tra kỹ thuật”."), 6000);
   } catch (err) {
     state.aiBusy = false; btn.disabled = false;
