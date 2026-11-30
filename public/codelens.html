@@ -3108,37 +3108,94 @@ function shotsNote(shots) {
   return shots && shots.length ? `ẢNH CHỤP MÀN HÌNH THẬT người dùng đã tải lên (ưu tiên dùng làm bằng chứng, đặt trong khung "window" hoặc "phone", có thể đặt hai ảnh chồng lệch nhau):\n${shots.map((s, i) => `- src="shot:${i + 1}": ${s.label || "ảnh chụp màn hình"}`).join("\n")}\nChỉ dùng đúng các src này; đừng mô tả chi tiết bên trong ảnh mà bạn không được cho biết.`
     : `Người dùng KHÔNG có ảnh chụp màn hình thật. Hãy TỰ NGHĨ RA và dựng hình ví dụ bằng HTML: mô phỏng đúng thứ một người sẽ nhìn thấy trên màn hình trong tình huống này.`;
 }
-function carouselPrompt(sc, note, shots) {
-  const scenes = sc.scenes.map((x, i) => ({ part: x.part, heading: x.heading, subtitle: x.subtitle, narration: x.narration, actors: x.actors.map(a => a.label).filter(Boolean), ...(x.code ? { code: x.code.replace(/^!!\s?/gm, "") } : {}), ...(x.layout === "array" ? { cells: x.cells, steps: (x.steps || []).map(st => ({ say: st.say, state: stepToText(st) })) } : SIMS[x.layout] ? { steps: (x.steps || []).map(st => ({ say: st.say })) } : {}) })).filter(x => x.heading || x.narration);
-  return `${STYLE_RULES}
-
-Bạn là ART DIRECTOR kiêm frontend developer của kênh CodeLens. Từ kịch bản dưới đây, hãy làm MỘT BÀI ĐĂNG ẢNH nhiều trang (carousel) cho Facebook: một caption và từ 5 đến 9 ảnh, mỗi ảnh do chính bạn thiết kế bằng HTML.${note ? `\nYêu cầu của người dùng (ưu tiên làm theo): ${note}` : ""}
-
-NGUYÊN TẮC QUAN TRỌNG NHẤT: CAPTION NÓI, ẢNH CHỨNG MINH. Ảnh KHÔNG chép lại caption thành chữ. Mỗi ảnh phải cho người xem THẤY điều caption vừa nói, theo một trong ba cách:
+/* ---- AI image set in two steps ----
+   One long answer holding every image took minutes and showed nothing until the end. Now a short "plan" answer decides
+   the caption and what each image shows, then each image is written by its own request, several at a time, and
+   appears as soon as it is done. Each image request gets only the scenes the plan assigned to it, plus the facts it
+   must show, so it stays on the script; the plan gives every image a different kind of picture, so parallel writers
+   do not all draw the same thing. */
+const CAR_PARALLEL = 5;
+const CAR_VISUALS = ["màn hình", "sơ đồ", "so sánh", "code", "các bước", "lưới thẻ", "con số"];
+const carouselScenes = (sc) => sc.scenes.map((x, i) => ({ i, part: x.part, heading: x.heading, subtitle: x.subtitle, narration: x.narration, actors: x.actors.map(a => a.label).filter(Boolean), ...(x.code ? { code: x.code.replace(/^!!\s?/gm, "") } : {}), ...(x.layout === "array" ? { cells: x.cells, steps: (x.steps || []).map(st => ({ say: st.say, state: stepToText(st) })) } : SIMS[x.layout] ? { figure: x.layout, steps: (x.steps || []).map(st => ({ say: st.say })) } : {}) })).filter(x => x.heading || x.narration);
+const CAR_PRINCIPLES = `NGUYÊN TẮC QUAN TRỌNG NHẤT: CAPTION NÓI, ẢNH CHỨNG MINH. Ảnh KHÔNG chép lại caption thành chữ. Mỗi ảnh phải cho người xem THẤY điều caption vừa nói, theo một trong ba cách:
 1. BẰNG CHỨNG, KẾT QUẢ TRỰC QUAN: mô phỏng màn hình thật nơi chuyện đó hiện ra (app trên điện thoại, tin nhắn trừ tiền của ngân hàng, trang thanh toán đang quay, dashboard admin có hai dòng trùng nhau, terminal, bảng dữ liệu, email khiếu nại của khách). Đây là cách nên dùng nhiều nhất.
 2. DIỄN GIẢI THÊM: một hình tự vẽ làm rõ cơ chế mà chữ khó tả (dòng thời gian, hai cửa sổ đặt cạnh nhau để so trước và sau, biểu đồ, một request được chú thích từng phần).
 3. LIỆT KÊ: khi nội dung là danh sách tính năng, lợi ích hay điều cần nhớ thì dùng lưới thẻ, mỗi thẻ có emoji, tiêu đề và một câu.
-Không có khuôn chung: mỗi ảnh tự chọn bố cục hợp với việc của nó, và các ảnh trong một bài phải khác nhau về bố cục. Hãy SÁNG TẠO: chồng hai cửa sổ lệch nhau, xoay nhẹ điện thoại, gắn nhãn đỏ chỉ vào đúng chỗ sai, phóng to một chi tiết.
-Hình chiếm khoảng 60% diện tích ảnh trở lên. Chữ ngoài hình thật ít: một "eyebrow", một tiêu đề h1 tối đa 12 từ có MỘT cụm trong <mark>, tùy chọn một câu dẫn ngắn và tối đa 3 chú thích ngắn. Chữ nằm trong hình (nhãn nút, số tiền, dòng log, tên cột) thì cứ viết cho thật.
-Hình phải có chi tiết cụ thể và đúng case: tên nút, số tiền, giờ, mã đơn, trạng thái. Số liệu chính lấy từ kịch bản; chi tiết phụ (mã đơn, mốc giờ) tự đặt cho hợp lý. Không gắn tên công ty thật vào tình huống tự dựng.
+Hãy SÁNG TẠO: chồng hai cửa sổ lệch nhau, xoay nhẹ điện thoại, gắn nhãn đỏ chỉ vào đúng chỗ sai, phóng to một chi tiết.
+Hình chiếm khoảng 60% diện tích ảnh trở lên. Chữ ngoài hình thật ít: một "eyebrow", một tiêu đề h1 tối đa 12 từ có MỘT cụm được nhấn, tùy chọn một câu dẫn ngắn và tối đa 3 chú thích ngắn. Chữ nằm trong hình (nhãn nút, số tiền, dòng log, tên cột) thì cứ viết cho thật.
+Hình phải có chi tiết cụ thể và đúng case: tên nút, số tiền, giờ, mã đơn, trạng thái. Số liệu chính lấy từ kịch bản; chi tiết phụ (mã đơn, mốc giờ) tự đặt cho hợp lý. Không gắn tên công ty thật vào tình huống tự dựng.`;
+function carouselPlanPrompt(sc, note, shots) {
+  return `${STYLE_RULES}
+
+Bạn là ART DIRECTOR của kênh CodeLens. Từ kịch bản dưới đây, hãy LÊN DÀN Ý cho MỘT BÀI ĐĂNG ẢNH nhiều trang (carousel) trên Facebook: viết caption và quyết định từng ảnh cho người xem THẤY gì. Bạn CHƯA viết HTML. Mỗi ảnh sẽ được một designer khác dựng riêng, cùng lúc; người đó chỉ đọc được phần bạn ghi cho ảnh của họ và các cảnh bạn chỉ định. Vì vậy phần mô tả phải đủ cụ thể để dựng được ngay.${note ? `\nYêu cầu của người dùng (ưu tiên làm theo): ${note}` : ""}
+
+${CAR_PRINCIPLES}
+Thành phần designer có sẵn để dựng hình: cửa sổ trình duyệt hoặc app, terminal nền tối với từng dòng log hay code, điện thoại, thông báo đẩy, bong bóng chat, bảng dữ liệu có dòng tô nổi, con số rất lớn, lưới thẻ, nút và ô nhập giả, icon phẳng, và SVG tự vẽ (dòng thời gian, biểu đồ, mũi tên chú thích, lưới ô, cây, đồ thị).
 
 ${shotsNote(shots)}
 ${sc.format === "algo" ? `
-ĐÂY LÀ BÀI GIẢI THUẬT TOÁN ${sc.title}${sc.sourceUrl ? ` (đề bài: ${sc.sourceUrl})` : ""}. Ảnh đầu ghi rõ tên bài, đề tóm tắt và ví dụ input, output. Các ảnh giữa vẽ lại TỪNG TRẠNG THÁI của mảng hoặc chuỗi theo "steps" (mỗi ô một div có viền, con trỏ L, R ghi bên dưới, cửa sổ tô nền xanh, ô đang xét tô cam, biến hiện bên cạnh), mỗi ảnh một hoặc hai bước, kèm một câu giải thích vì sao con trỏ di chuyển. Một ảnh là code (cửa sổ "window dark", mỗi dòng một div "ln", dòng then chốt class "ok"). Caption ghi tên bài, đề tóm tắt, ý tưởng, độ phức tạp và link đề nếu có.
+ĐÂY LÀ BÀI GIẢI THUẬT TOÁN ${sc.title}${sc.sourceUrl ? ` (đề bài: ${sc.sourceUrl})` : ""}. Ảnh đầu ghi rõ tên bài, đề tóm tắt và ví dụ input, output. Các ảnh giữa vẽ lại TỪNG TRẠNG THÁI của dữ liệu theo "steps" của cảnh (mảng, lưới, cây, danh sách liên kết hay đồ thị: ô hoặc nút đang xét tô cam, phần đã xong làm mờ, con trỏ và biến ghi bên cạnh), mỗi ảnh một hoặc hai bước, kèm một câu giải thích vì sao. Một ảnh là code. Caption ghi tên bài, đề tóm tắt, ý tưởng, độ phức tạp và link đề nếu có.
 ` : ""}
-SỐ ẢNH VÀ THỨ TỰ do nội dung quyết định. Chỉ cố định: ảnh đầu là HOOK (h1 class "xl", hình cho thấy ngay hậu quả hoặc kết quả đáng chú ý nhất); ảnh cuối là TỚI LƯỢT BẠN (vài việc người xem tự kiểm tra hoặc làm thử được, và câu hỏi mời bình luận). Các ảnh giữa đi theo mạch tự nhiên của nội dung, mỗi ảnh một ý.
+SỐ ẢNH: từ 5 đến 9, do nội dung quyết định. Ảnh đầu là HOOK (hình cho thấy ngay hậu quả hoặc kết quả đáng chú ý nhất). Ảnh cuối là TỚI LƯỢT BẠN (vài việc người xem tự kiểm tra hoặc làm thử được, và câu hỏi mời bình luận). Các ảnh giữa đi theo mạch của kịch bản, mỗi ảnh một ý. HAI ẢNH LIỀN NHAU KHÔNG DÙNG CÙNG MỘT KIỂU HÌNH, và cả bài dùng ít nhất 3 kiểu hình khác nhau.
 
-${SLIDE_GUIDE}
+Với mỗi ảnh, ghi:
+- "scenes": chỉ số các cảnh của kịch bản mà ảnh này lấy nội dung (trường "i" của cảnh; thường 1–2 cảnh). Mọi cảnh quan trọng phải được ít nhất một ảnh dùng tới.
+- "visual": kiểu hình, một trong: ${CAR_VISUALS.map(v => `"${v}"`).join(", ")}.
+- "idea": 2–4 câu tả CHÍNH XÁC hình sẽ dựng: thấy cái gì, đặt ở đâu trên ảnh, chi tiết nào được nhấn (nhãn đỏ, dòng tô nổi, con số to). Viết như dặn một designer, không viết chung chung kiểu "minh họa khái niệm".
+- "h1": tiêu đề của ảnh, tối đa 12 từ, bọc MỘT cụm quan trọng trong dấu sao (*cụm*).
+- "facts": 2–5 dữ kiện LẤY NGUYÊN TỪ KỊCH BẢN phải hiện đúng trên ảnh (con số, tên thành phần, thuật ngữ, dòng code). Không thêm dữ kiện ngoài kịch bản.
+- "description": 1–2 câu trọn ý (tối đa 220 ký tự) đăng kèm riêng ảnh đó.
 
-"caption" là nội dung bài đăng, viết trước. Mỗi phần của caption ứng với ĐÚNG MỘT ảnh, cùng thứ tự: dòng 1 là hook kết bằng 👇; mỗi ảnh giữa một dòng mở bằng "👉 " hoặc emoji hợp nội dung (ảnh dạng lưới thẻ thì một dòng dẫn rồi mỗi thẻ một dòng "✅ "); rồi câu hỏi mời bình luận kết bằng 👇; dòng cuối 4–6 hashtag gọn có #CodeLens. Dưới 1.100 ký tự, không dùng markdown.
-"description" của mỗi ảnh là 1–2 câu trọn ý (tối đa 220 ký tự) đăng kèm riêng ảnh đó.
+"caption" là nội dung bài đăng. Mỗi phần của caption ứng với ĐÚNG MỘT ảnh, cùng thứ tự: dòng 1 là hook kết bằng 👇; mỗi ảnh giữa một dòng mở bằng "👉 " hoặc emoji hợp nội dung (ảnh dạng lưới thẻ thì một dòng dẫn rồi mỗi thẻ một dòng "✅ "); rồi câu hỏi mời bình luận kết bằng 👇; dòng cuối 4–6 hashtag gọn có #CodeLens. Dưới 1.100 ký tự, không dùng markdown.
 
 Quy tắc: mọi thông tin phải có trong kịch bản; giữ thuật ngữ tiếng Anh chuẩn; tiếng Việt tự nhiên; không bịa trải nghiệm cá nhân.
 
-Kịch bản:
-${JSON.stringify({ title: sc.title, category: sc.category, format: sc.format, hook: sc.hook, case: sc.metaphor, concept: sc.concept, scenes })}
+Kịch bản (mỗi cảnh có "i" là chỉ số của nó):
+${JSON.stringify({ title: sc.title, category: sc.category, format: sc.format, hook: sc.hook, case: sc.metaphor, concept: sc.concept, scenes: carouselScenes(sc) })}
 
-Chỉ trả về JSON: {"caption": "...", "slides": [{"html": "HTML của ảnh, một dòng, dùng dấu nháy kép trong thuộc tính", "description": "..."}]}`;
+Chỉ trả về JSON: {"caption": "...", "slides": [{"scenes": [0], "visual": "...", "idea": "...", "h1": "...", "facts": ["..."], "description": "..."}]}`;
+}
+function normCarPlan(r, sc) {
+  const n = sc.scenes.length; const str = (v, k) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, k);
+  const slides = (r && Array.isArray(r.slides) ? r.slides : []).slice(0, 9).map(x => {
+    x = x && typeof x === "object" ? x : {};
+    const scenes = [...new Set((Array.isArray(x.scenes) ? x.scenes : [x.scenes]).map(v => Math.round(+v)).filter(v => Number.isFinite(v) && v >= 0 && v < n))].slice(0, 3);
+    return { scenes, visual: CAR_VISUALS.includes(str(x.visual, 20)) ? str(x.visual, 20) : "", idea: str(x.idea, 600), h1: str(x.h1, 140), facts: (Array.isArray(x.facts) ? x.facts : []).map(f => str(f, 160)).filter(Boolean).slice(0, 5), description: str(x.description, 500) };
+  }).filter(x => x.idea);
+  if (slides.length < 3) return null;
+  return { caption: String((r && r.caption) || "").slice(0, 2200), slides };
+}
+function carouselSlidePrompt(sc, plan, i, note, shots) {
+  const n = plan.slides.length; const p = plan.slides[i]; const all = carouselScenes(sc);
+  const own = all.filter(x => p.scenes.includes(x.i)); const role = i === 0 ? "hook" : i === n - 1 ? "cta" : "body";
+  return `Bạn là ART DIRECTOR kiêm frontend developer của kênh CodeLens (clip và bài đăng giải thích công nghệ cho lập trình viên Việt Nam). Bạn dựng ẢNH SỐ ${i + 1}/${n} của một bài đăng ảnh nhiều trang, bằng HTML. Dàn ý cả bài đã chốt, các ảnh khác đang được dựng cùng lúc bởi người khác: hãy làm ĐÚNG phần của ảnh này, và làm cho thật đẹp.${note ? `\nYêu cầu của người dùng cho cả bài (ưu tiên làm theo): ${note}` : ""}
+
+VIỆC CỦA ẢNH NÀY${role === "hook" ? " (ảnh HOOK mở bài: h1 dùng class \"xl\", hình cho thấy ngay hậu quả hoặc kết quả đáng chú ý nhất)" : role === "cta" ? " (ảnh cuối, TỚI LƯỢT BẠN: vài việc người xem tự kiểm tra hoặc làm thử được, và một câu hỏi mời bình luận)" : ""}:
+- Hình cần dựng (${p.visual || "tự chọn kiểu hình hợp nhất"}): ${p.idea}
+- Tiêu đề gợi ý: ${p.h1 || "(tự đặt, tối đa 12 từ)"} (cụm trong dấu sao thì đặt trong <mark>)
+- Dữ kiện PHẢI hiện đúng trên ảnh: ${p.facts.length ? p.facts.map(f => `"${f}"`).join("; ") : "(lấy từ nội dung gốc bên dưới)"}
+- Ý của ảnh, đã được đăng kèm ảnh: ${p.description || "(xem nội dung gốc)"}
+Phần mô tả trên là ý tưởng, không phải bản vẽ chi tiết: bạn tự quyết bố cục, tỉ lệ, màu nhấn và các chi tiết làm hình sống động.
+
+CÁC ẢNH KHÁC TRONG BÀI (để hình của bạn KHÔNG trùng kiểu và không lặp ý với chúng):
+${plan.slides.map((x, k) => k === i ? "" : `${k + 1}. [${x.visual || "tự do"}] ${x.h1 || x.idea.slice(0, 80)}`).filter(Boolean).join("\n")}
+
+${CAR_PRINCIPLES}
+BÁM KỊCH BẢN: mọi khái niệm, con số, tên thành phần và kết luận trên ảnh phải có trong NỘI DUNG GỐC hoặc bối cảnh dưới đây. Không thêm tính năng, số liệu hay tình tiết mới. Giữ thuật ngữ tiếng Anh chuẩn, tiếng Việt tự nhiên, không dùng ẩn dụ đời thường thay cho kỹ thuật, không bịa trải nghiệm cá nhân.
+${sc.format === "algo" ? `Đây là bài giải thuật toán: nếu nội dung gốc có "steps" thì vẽ đúng trạng thái dữ liệu theo các bước đó (ô hoặc nút đang xét tô cam, phần đã xong làm mờ, con trỏ và biến ghi bên cạnh); code đặt trong cửa sổ "window dark", mỗi dòng một div "ln", dòng then chốt class "ok".\n` : ""}
+${shotsNote(shots)}
+
+${SLIDE_GUIDE}
+
+Bối cảnh của cả bài: ${JSON.stringify({ title: sc.title, category: sc.category, hook: sc.hook, case: sc.metaphor, concept: sc.concept })}
+NỘI DUNG GỐC của ảnh này (các cảnh của kịch bản):
+${JSON.stringify(own.length ? own : all.slice(role === "cta" ? -2 : 0, role === "cta" ? undefined : 2))}
+
+Chỉ trả về JSON: {"html": "HTML của ảnh, một dòng, dùng dấu nháy kép trong thuộc tính"}`;
+}
+// What an image shows until its own request comes back.
+function carPlaceholderHtml(p, i, n) {
+  return `<div class="eyebrow">Ảnh ${i + 1}/${n} · AI đang thiết kế</div><h1>${accentHtml(p.h1 || "Đang dựng hình")}</h1>${p.visual ? `<div><span class="pill solid">${esc2(p.visual)}</span></div>` : ""}<div class="quote grow" style="display:flex;align-items:center;color:#52627D;font-weight:500;font-size:34px">${esc2(p.idea)}</div>`;
 }
 function slideEditPrompt(sc, slide, i, n, ask, shots) {
   return `${STYLE_RULES}
@@ -5097,7 +5154,7 @@ $("fb-publish").addEventListener("click", () => fbPublish("video"));
 $("fb-reel").addEventListener("click", () => fbPublish("reel"));
 
 /* ================= carousel panel ================= */
-const car = { id: "", script: null, caption: "", slides: [], shots: [], sel: 0, gen: 0 };
+const car = { id: "", script: null, caption: "", slides: [], shots: [], sel: 0, gen: 0, aiRun: 0 };
 const carSet_ = () => ({ slides: car.slides, shotUrls: car.shots.map(s => s.url || ""), label: car.script ? car.script.category : "" });
 async function carDrawThumbs() {
   const gen = ++car.gen; const el = $("car-strip"); const set = carSet_();
@@ -5161,6 +5218,7 @@ async function carLoadShots(list) { // saved screenshots come back from the asse
 const carShotsMeta = () => car.shots.map(s => ({ label: s.label }));
 async function openCarousel(id) {
   const s = state.scripts.get(id); if (!s) { toast("Lưu kịch bản trước đã."); return; }
+  car.aiRun++; ["car-quick", "car-save", "car-zip", "car-mp4", "car-post", "car-reel"].forEach(k => { $(k).disabled = false; });
   car.id = id; car.script = s; car.shots = []; carShotsRender(); carModelFill();
   $("car-name").textContent = `${s.title} · ảnh 1080×1350, nền sáng, logo ở góc trên trái, số trang ở bên phải`;
   $("car-msg").textContent = s.carousel ? "" : "Chưa có bộ ảnh: đây là bản tạo nhanh không dùng AI. Bấm “AI thiết kế bộ ảnh” để AI dựng hình bằng chứng cho từng ảnh.";
@@ -5188,14 +5246,37 @@ $("car-layout").addEventListener("click", () => {
   sl.html = quickSlideHtml(s, q.idx, next, q.no); $("car-html").value = sl.html; carDrawThumbs(); carDrawSel();
   $("car-msg").textContent = `Ảnh ${car.sel + 1}: bố cục “${QUICK_NAMES[next] || next}” (${cands.indexOf(next) + 1}/${cands.length}).`;
 });
+// Buttons that must wait while the AI is still filling images in (saving or exporting then would keep placeholders).
+const CAR_HOLD = ["car-ai", "car-quick", "car-save", "car-zip", "car-mp4", "car-post", "car-reel"];
 $("car-ai").addEventListener("click", async () => {
-  if (!cap.sample) return; const b = $("car-ai"); b.disabled = true; $("car-msg").innerHTML = '<span class="spin"></span> Claude đang thiết kế từng ảnh, mất khoảng một đến hai phút…';
+  if (!cap.sample) return;
+  const run = ++car.aiRun; const t0 = performance.now(); const secs = () => Math.max(1, Math.round((performance.now() - t0) / 1000));
+  const script = car.script; const note = $("car-note").value.trim().slice(0, 400); const shots = carShotsMeta();
+  const was = CAR_HOLD.map(id => $(id).disabled); CAR_HOLD.forEach(id => { $(id).disabled = true; });
+  const say = (html) => { if (run === car.aiRun) $("car-msg").innerHTML = html; };
+  say('<span class="spin"></span> Bước 1/2: Claude đang lên dàn ý bộ ảnh…');
   try {
-    const r = await cap.sample.json(carouselPrompt(car.script, $("car-note").value.trim().slice(0, 400), carShotsMeta()), aiOpts("image", "complex"));
-    const c = normCarousel(r); if (!c) throw { code: "invalid_json" };
-    carSet(c); $("car-msg").textContent = `Đã thiết kế ${c.slides.length} ảnh. Chưa ưng ảnh nào thì chọn ảnh đó rồi nhắn ở ô “Sửa ảnh này bằng lời”.`;
-  } catch (err) { $("car-msg").textContent = aiError(err); }
-  b.disabled = false;
+    const plan = normCarPlan(await sampleJsonRetry(carouselPlanPrompt(script, note, shots), aiOpts("image", "complex"), 2), script);
+    if (!plan) throw { code: "invalid_json" };
+    if (run !== car.aiRun) return;
+    const n = plan.slides.length; const planSecs = secs();
+    carSet({ caption: plan.caption, slides: plan.slides.map((x, i) => normSlide({ html: carPlaceholderHtml(x, i, n), description: x.description })) });
+    const slots = car.slides.slice(); // an image is found again by its object, so reordering or deleting meanwhile is safe
+    let done = 0; const failed = []; let lastErr = null;
+    const status = () => say(`<span class="spin"></span> Bước 2/2: đã xong ${done}/${n} ảnh (${secs()} giây). Ảnh nào xong sẽ hiện ngay.`);
+    const put = (i, html) => { if (run !== car.aiRun) return; const k = car.slides.indexOf(slots[i]); if (k < 0) return; slots[i].html = String(html).slice(0, 24000); carDrawThumbs(); if (k === car.sel) { $("car-html").value = slots[i].html; carDrawSel(); } };
+    const one = async (i) => { const r = await sampleJsonRetry(carouselSlidePrompt(script, plan, i, note, shots), aiOpts("image", "default"), 2); const html = r && typeof r.html === "string" ? r.html.trim() : ""; if (!html) throw { code: "invalid_json" }; return html; };
+    status();
+    let next = 0;
+    const worker = async () => { while (next < n && run === car.aiRun) { const i = next++; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); } };
+    await Promise.all(Array.from({ length: Math.min(CAR_PARALLEL, n) }, worker));
+    // an image that failed (rate limit, unreadable answer) gets one more try, alone; after that it takes a no-AI layout
+    for (const i of failed.splice(0)) { if (run !== car.aiRun) return; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); }
+    if (run !== car.aiRun) return;
+    failed.forEach(i => { const body = script.scenes.map((sc, k) => k).filter(k => script.scenes[k].layout !== "outro"); const idx = plan.slides[i].scenes[0] !== undefined ? plan.slides[i].scenes[0] : i === n - 1 ? body[body.length - 1] : body[0]; if (idx !== undefined) put(i, quickSlideHtml(script, idx, quickCandidates(script.scenes[idx])[0], i + 1)); });
+    say(esc(`Đã thiết kế ${done}/${n} ảnh trong ${secs()} giây (dàn ý ${planSecs} giây).` + (failed.length ? ` ${failed.length} ảnh AI không dựng được (${aiError(lastErr)}) nên dùng bố cục tạo nhanh: ảnh ${failed.map(i => i + 1).sort((x, y) => x - y).join(", ")}.` : " Chưa ưng ảnh nào thì chọn ảnh đó rồi nhắn ở ô “Sửa ảnh này bằng lời”.")));
+  } catch (err) { say(esc(aiError(err))); }
+  finally { if (run === car.aiRun) CAR_HOLD.forEach((id, k) => { $(id).disabled = was[k]; }); }
 });
 $("car-edit").addEventListener("click", async () => {
   const i = car.sel; const sl = car.slides[i]; const ask = $("car-ask").value.trim(); if (!sl || !cap.sample) return;
@@ -5586,6 +5667,6 @@ fillSelects(); renderLogoPanel(); renderList(); renderVoicePanel(); renderModelP
 ensureFonts().then(() => { pv.draw(); renderLogoPanel(); }); pv.draw();
 encInfo();
 initCaps();
-window.__codelens = { quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, carouselPrompt, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
+window.__codelens = { carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
 })();
 </script>

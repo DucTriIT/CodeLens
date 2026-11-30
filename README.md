@@ -155,7 +155,11 @@ Mỗi kịch bản có nút **Bộ ảnh (carousel)** trong trình soạn. Nút 
 Cách dùng:
 - **Bài này nhằm làm gì:** một dòng định hướng cho AI, ví dụ "giới thiệu tính năng, lấy 2 app mình đã làm làm ví dụ".
 - **Ảnh chụp màn hình thật:** tải lên tối đa 6 ảnh và ghi mỗi ảnh là gì. AI đặt chúng vào khung trình duyệt hoặc điện thoại làm bằng chứng. Không có ảnh thì AI tự nghĩ và dựng hình ví dụ.
-- **AI thiết kế bộ ảnh:** viết caption trước, rồi mỗi phần của caption ứng với đúng một ảnh, cùng thứ tự.
+- **AI thiết kế bộ ảnh:** chạy hai bước để không phải chờ cả bộ trong một câu trả lời dài.
+  1. **Dàn ý:** một lần gọi ngắn viết caption và quyết định mỗi ảnh cho thấy gì, lấy nội dung từ cảnh nào của kịch bản, dùng kiểu hình nào và dữ kiện nào phải hiện đúng. Mỗi phần của caption ứng với đúng một ảnh, cùng thứ tự.
+  2. **Dựng ảnh:** mỗi ảnh một lần gọi riêng, chạy song song tối đa 5 ảnh, ảnh nào xong hiện ngay ảnh đó. Mỗi lần gọi chỉ nhận các cảnh mà dàn ý giao cho ảnh đó, nên ảnh bám kịch bản; dàn ý giao cho mỗi ảnh một kiểu hình khác nhau, nên các ảnh không trùng bố cục.
+
+  Ảnh nào lỗi (API giới hạn tốc độ, câu trả lời không đọc được) được thử lại một lần; vẫn lỗi thì ảnh đó dùng bố cục tạo nhanh và thông báo ghi rõ là ảnh số mấy. Trong lúc chạy, các nút lưu và tải bị khoá để không lưu nhầm ảnh đang dựng dở.
 - **Sửa ảnh này bằng lời:** chọn một ảnh rồi nhắn, ví dụ "bớt chữ, thêm màn hình điện thoại báo trừ tiền 2 lần". Chỉ ảnh đó được dựng lại.
 - Sửa được mô tả của từng ảnh (đăng kèm ảnh đó), caption, thứ tự ảnh, và cả HTML nếu muốn sửa tay.
 - **Tạo nhanh (không AI):** dựng bộ ảnh từ kịch bản, mỗi ảnh một bố cục chọn theo chính cảnh đó, và khối chính tự giãn cho đầy ảnh. Không tốn AI.
