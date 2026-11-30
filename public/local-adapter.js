@@ -81,9 +81,40 @@
     if (fixed) { try { return JSON.parse(fixed); } catch (_) {} }
     throw { code: "invalid_json", message: truncated ? "Claude trả lời quá dài nên bị cắt giữa chừng." : "Claude trả về kết quả không phải JSON hợp lệ." };
   };
+  // With onText the answer is read as it is written (one JSON object per line from the server), like on claude.ai.
+  const sampleStream = async (body, opts) => {
+    let text = "";
+    const stopped = () => ({ code: "cancelled", message: "Đã dừng.", text });
+    let res;
+    try { res = await fetch("/api/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }), signal: opts.signal }); }
+    catch (e) { throw opts.signal && opts.signal.aborted ? stopped() : { code: "upstream_error", message: "Không gọi được server CodeLens." }; }
+    if (!res.ok || !res.body) return json(res);
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ""; let done = null;
+    const take = (row) => {
+      if (!row.trim()) return;
+      const o = JSON.parse(row);
+      if (o.error) throw { code: o.error.code || "upstream_error", message: o.error.message || "Lỗi AI", text };
+      if (o.done) { done = o; return; }
+      if (typeof o.delta === "string" && o.delta) { text += o.delta; try { opts.onText({ text, delta: o.delta }); } catch (_) {} }
+    };
+    try {
+      for (;;) {
+        const { value, done: end } = await reader.read();
+        buf += dec.decode(value || new Uint8Array(), { stream: !end });
+        let k; while ((k = buf.indexOf("\n")) >= 0) { const row = buf.slice(0, k); buf = buf.slice(k + 1); take(row); }
+        if (end) { take(buf); break; }
+      }
+    } catch (e) {
+      if (e && e.code) throw e;
+      throw opts.signal && opts.signal.aborted ? stopped() : { code: "upstream_error", message: "Mất kết nối khi AI đang trả lời.", text };
+    }
+    if (!done) throw { code: "upstream_error", message: "AI dừng giữa chừng.", text };
+    return { text: done.text || text, truncated: !!done.truncated, model: done.model };
+  };
   const sample = async (input, opts = {}) => {
-    const r = await call("POST", "/api/ai", { input, modelTier: opts.modelTier || "default", model: opts.model || "" });
-    if (opts.onText) { try { opts.onText({ text: r.text, delta: r.text }); } catch (_) {} }
+    const body = { input, modelTier: opts.modelTier || "default", model: opts.model || "" };
+    const r = opts.onText ? await sampleStream(body, opts)
+      : await fetch("/api/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: opts.signal }).then(json, (e) => { throw opts.signal && opts.signal.aborted ? { code: "cancelled", message: "Đã dừng." } : { code: "upstream_error", message: "Không gọi được server CodeLens." }; });
     return { text: r.text, truncated: r.truncated, modelTierApplied: opts.modelTier || "default", modelApplied: r.model };
   };
   sample.json = async (input, opts = {}) => {

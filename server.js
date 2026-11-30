@@ -85,7 +85,11 @@ const broadcast = (col) => { for (const res of listeners) res.write(`data: ${JSO
 // ---- Claude ----
 // Models the page may pick per task (Model AI panel). Anything else falls back to CODELENS_MODEL.
 const ALLOWED_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
-async function askClaude(input, tier, requestedModel) {
+// The "quick" tier is for answers a person watches arrive (the fast image set): the model should start writing at
+// once. Haiku 5.5 and Sonnet 5.5 can skip thinking; Opus 5.5 always thinks, so there low effort is the only lever.
+const QUICK_THINKING = { "claude-haiku-5-5": { type: "disabled" }, "claude-sonnet-5-5": { type: "between_tools" } };
+// onDelta(text) gets each piece of the answer as it is written; signal stops the request when the page goes away.
+async function askClaude(input, tier, requestedModel, { onDelta, signal } = {}) {
   const messages = typeof input === "string" ? [{ role: "user", content: input }] : input;
   const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : MODEL;
   const params = { model, max_tokens: 64000, output_config: { effort: EFFORT[tier] || "medium" }, messages };
@@ -94,8 +98,19 @@ async function askClaude(input, tier, requestedModel) {
     params.betas = ["server-side-fallback-2026-07-01"];
     params.fallbacks = "default";
   }
-  const stream = client.beta.messages.stream(params);
-  const msg = await stream.finalMessage();
+  if (tier === "quick" && QUICK_THINKING[model]) params.thinking = QUICK_THINKING[model];
+  const run = async (p) => {
+    const stream = client.beta.messages.stream(p, { signal });
+    if (onDelta) for await (const ev of stream) { if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") onDelta(ev.delta.text); }
+    return stream.finalMessage();
+  };
+  let msg; let sent = false; const first = onDelta; if (onDelta) onDelta = (t) => { sent = true; first(t); };
+  try { msg = await run(params); }
+  catch (err) {
+    // A thinking setting the model does not take must not break the request: ask again with the model's own default.
+    if (!(err instanceof Anthropic.BadRequestError) || !params.thinking || sent) throw err;
+    const { thinking, ...rest } = params; msg = await run(rest);
+  }
   if (msg.stop_reason === "refusal") {
     throw Object.assign(new Error("Claude từ chối yêu cầu này."), { code: "refused" });
   }
@@ -530,7 +545,24 @@ const server = http.createServer(async (req, res) => {
     // Claude
     if (url.pathname === "/api/ai" && req.method === "POST") {
       if (!client) return send(res, 400, { code: "no_api_key", message: "Chưa có API key: thêm ANTHROPIC_API_KEY vào file .env rồi khởi động lại server." });
-      const { input, modelTier, model } = JSON.parse((await readBody(req, 2 * 1024 * 1024)).toString("utf8"));
+      const { input, modelTier, model, stream } = JSON.parse((await readBody(req, 2 * 1024 * 1024)).toString("utf8"));
+      if (stream) {
+        // One JSON object per line: {"delta": "..."} while the answer is written, then {"done": true, ...} or {"error": {...}}.
+        const ctl = new AbortController(); let ended = false;
+        res.on("close", () => { if (!ended) ctl.abort(); });
+        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
+        const line = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + "\n"); };
+        const t0 = Date.now(); let firstMs = 0;
+        try {
+          const out = await askClaude(input, modelTier, model, { onDelta: (t) => { if (!firstMs) firstMs = Date.now() - t0; line({ delta: t }); }, signal: ctl.signal });
+          console.log(`[ai] ${out.model} in=${out.usage.input_tokens} out=${out.usage.output_tokens} first=${firstMs}ms total=${Date.now() - t0}ms`);
+          line({ done: true, text: out.text, truncated: out.truncated, model: out.model });
+        } catch (err) {
+          if (ctl.signal.aborted) console.log("[ai] stopped by the page");
+          else { const e = apiError(err); console.error("[ai]", e.code, e.message); line({ error: { code: e.code, message: e.message } }); }
+        }
+        ended = true; return res.end();
+      }
       try {
         const out = await askClaude(input, modelTier, model);
         console.log(`[ai] ${out.model} in=${out.usage.input_tokens} out=${out.usage.output_tokens}`);

@@ -359,7 +359,7 @@ a.btn { text-decoration: none; color: inherit; }
       <div id="car-shots" class="car-fields"></div>
       <div class="row"><label class="btn small" for="car-shot-file" style="cursor:pointer">Thêm ảnh chụp màn hình</label><input type="file" id="car-shot-file" accept="image/png,image/jpeg,image/webp" multiple hidden><span class="hint" id="car-shot-msg"></span></div>
     </div>
-    <div class="row"><button class="btn primary" id="car-ai">AI thiết kế bộ ảnh</button><button class="btn" id="car-quick">Tạo nhanh (không AI)</button><label class="hint" style="display:inline-flex;gap:6px;align-items:center">Model tạo ảnh <select id="car-model" style="width:auto"></select></label><span class="hint" id="car-msg"></span></div>
+    <div class="row"><button class="btn primary" id="car-ai">AI thiết kế bộ ảnh</button><select id="car-mode" style="width:auto" aria-label="Cách AI thiết kế"><option value="fast">Nhanh: AI vẽ lại bản tạo nhanh</option><option value="deep">Kỹ: AI lên dàn ý rồi dựng từng ảnh</option></select><button class="btn" id="car-stop" hidden>Dừng</button><button class="btn" id="car-quick">Tạo nhanh (không AI)</button><label class="hint" style="display:inline-flex;gap:6px;align-items:center">Model tạo ảnh <select id="car-model" style="width:auto"></select></label><span class="hint" id="car-msg"></span></div>
     <div class="car-strip" id="car-strip" role="tablist" aria-label="Các ảnh"></div>
     <div class="car-grid">
       <canvas id="car-prev" width="540" height="675" aria-label="Xem trước ảnh đang chọn"></canvas>
@@ -2659,7 +2659,7 @@ const SLIDE_CSS = `
 .chrome-logo img{height:60px;display:block}
 .chrome-page{position:absolute;right:60px;top:66px;font-weight:700;font-size:28px;color:#0E6FD0}
 .chrome-foot{position:absolute;left:60px;bottom:30px;font-weight:600;font-size:26px;color:#52627D}
-.content{position:absolute;left:60px;top:168px;width:960px;height:1096px;overflow:hidden}
+.content{position:absolute;left:60px;top:168px;width:960px;height:1096px;clip-path:inset(-36px -48px -30px -48px)}
 .fit{width:960px;height:1096px;display:flex;flex-direction:column;gap:26px;transform-origin:0 0}
 .eyebrow{font-weight:700;font-size:27px;letter-spacing:4px;text-transform:uppercase;color:#0E6FD0}
 h1{font-weight:800;font-size:84px;line-height:1.14;letter-spacing:-1px}h1.xl{font-size:100px}
@@ -2668,8 +2668,20 @@ mark{background:#4DB8FF;color:inherit;border-radius:14px;padding:0 14px;-webkit-
 .lead{font-size:38px;color:#52627D}
 .muted{color:#52627D}.blue{color:#0E6FD0}.red{color:#E5484D}.green{color:#12A970}.white{color:#fff}
 .grow{flex:1 1 0;min-height:0}.row{display:flex;gap:24px}.col{display:flex;flex-direction:column;gap:20px}.center{display:flex;align-items:center;justify-content:center}.rel{position:relative}
-.card{background:#fff;border:2.5px solid #C6DBF5;border-radius:24px;padding:28px 30px}
-.card p{font-size:30px;color:#52627D;margin-top:8px}.card .ico{font-size:52px;line-height:1;margin-bottom:12px}
+.card{background:linear-gradient(180deg,#fff,#F5F9FF);border:2px solid #D2E3F8;border-radius:26px;padding:28px 30px;box-shadow:0 12px 30px -8px rgba(14,60,120,.16)}
+.card p{font-size:30px;color:#52627D;margin-top:8px}.card .ico{width:84px;height:84px;border-radius:24px;background:linear-gradient(135deg,#DCEBFC,#F2F8FF);display:flex;align-items:center;justify-content:center;font-size:46px;line-height:1;margin-bottom:14px}
+.card.bad{border-color:#FFB3B9;background:linear-gradient(180deg,#fff,#FFF3F4)}.card.bad .ico{background:linear-gradient(135deg,#FFE3E5,#FFF3F4)}
+.card.good{border-color:#A9E5CB;background:linear-gradient(180deg,#fff,#EFFBF5)}.card.good .ico{background:linear-gradient(135deg,#DDF6EA,#F1FBF6)}
+.card.dark{background:linear-gradient(160deg,#131D33,#0B1120);border-color:#24314D;color:#E6EDF7}.card.dark p{color:#9FB0CC}.card.dark .ico{background:rgba(77,184,255,.16)}
+.glass{background:rgba(255,255,255,.72);border:2px solid rgba(255,255,255,.95);border-radius:28px;padding:26px 28px;box-shadow:0 0 0 1.5px rgba(198,219,245,.8),0 18px 36px -14px rgba(15,23,42,.22)}
+.tilt-l{transform:rotate(-3deg)}.tilt-r{transform:rotate(3deg)}
+.callout{position:absolute;background:#E5484D;color:#fff;font-weight:800;font-size:26px;line-height:1.2;padding:8px 18px;border-radius:14px;box-shadow:0 10px 22px -6px rgba(229,72,77,.55);white-space:nowrap}
+.callout.blue{background:#0E6FD0;box-shadow:0 10px 22px -6px rgba(14,111,208,.55)}.callout.green{background:#12A970;box-shadow:0 10px 22px -6px rgba(18,169,112,.55)}
+.vs{width:92px;height:92px;border-radius:50%;background:#0B1120;color:#fff;font-weight:800;font-size:32px;display:flex;align-items:center;justify-content:center;flex:none;align-self:center;box-shadow:0 0 0 10px rgba(11,17,32,.10)}
+.arrow{flex:none;align-self:center;font-weight:800;font-size:56px;line-height:1;color:#4DB8FF}
+.meter{height:26px;border-radius:999px;background:#DCEBFC;overflow:hidden}.meter>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#0E6FD0,#4DB8FF)}
+.meter.red>i{background:linear-gradient(90deg,#E5484D,#FF8A93)}.meter.green>i{background:linear-gradient(90deg,#12A970,#5EDDA9)}
+.step{display:flex;gap:22px;align-items:flex-start}.step>div:last-child{flex:1;min-width:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px}
 .pill{display:inline-block;padding:6px 18px;border-radius:999px;background:#DCEBFC;color:#0E6FD0;font-weight:700;font-size:26px;white-space:nowrap}
 .pill.red{background:#FFE3E5;color:#D43C45}.pill.green{background:#DDF6EA;color:#0E8F5F}.pill.dark{background:#0B1120;color:#fff}.pill.solid{background:#0E6FD0;color:#fff}.pill.alert{background:#E5484D;color:#fff}
@@ -2700,12 +2712,12 @@ table.t tr.hi td{background:rgba(77,184,255,.30);font-weight:800}table.t tr.bad 
 .notif{display:flex;gap:16px;align-items:flex-start;background:#fff;border:2px solid #D9E6F7;border-radius:22px;padding:16px 18px;font-size:25px;box-shadow:0 8px 20px rgba(14,60,120,.12)}
 .notif .ico{width:54px;height:54px;border-radius:14px;background:#0E6FD0;color:#fff;flex:none;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800}
 .notif b{display:block;font-weight:800}
-.kpi{font-weight:800;font-size:120px;line-height:1;color:#0E6FD0;letter-spacing:-2px}.kpi.red{color:#E5484D}
+.kpi{font-weight:800;font-size:120px;line-height:1;color:#0E6FD0;letter-spacing:-2px}.kpi.red{color:#E5484D}.kpi.green{color:#12A970}
 .btn{display:inline-block;background:#0E6FD0;color:#fff;font-weight:700;border-radius:14px;padding:12px 26px;font-size:27px}
 .btn.ghost{background:#fff;color:#0E6FD0;border:2px solid #C6DBF5}
 .field{border:2px solid #C6DBF5;border-radius:12px;padding:12px 16px;font-size:25px;color:#52627D;background:#fff}
-.num{width:56px;height:56px;border-radius:50%;background:#0E6FD0;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;font-size:30px}
-.quote{background:#fff;border:2.5px solid #C6DBF5;border-radius:24px;padding:26px 30px;font-weight:600;font-size:36px}
+.num{width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#0E6FD0,#4DB8FF);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;font-size:30px;box-shadow:0 0 0 7px rgba(14,111,208,.13)}
+.quote{background:linear-gradient(180deg,#fff,#F5F9FF);border:2px solid #D2E3F8;border-left:12px solid #4DB8FF;border-radius:24px;padding:26px 30px;font-weight:600;font-size:36px;box-shadow:0 12px 30px -8px rgba(14,60,120,.16)}
 .hr{height:2px;background:#D9E6F7}
 .fit{position:relative}
 .sw-dots{position:absolute;right:0;top:4px;width:180px;height:120px;background:radial-gradient(circle,#BFDDF9 5px,transparent 6px) 0 0/30px 30px}
@@ -2902,7 +2914,8 @@ let fitHost = null;
 function slideFit(inner) {
   if (!fitHost) { fitHost = document.createElement("div"); fitHost.style.cssText = "position:fixed;left:-20000px;top:0;width:1080px;height:1350px;visibility:hidden;pointer-events:none"; document.body.appendChild(fitHost); fitHost.attachShadow({ mode: "open" }); }
   for (const k of [1, 0.93, 0.86, 0.8, 0.74, 0.68, 0.62, 0.56]) {
-    fitHost.shadowRoot.innerHTML = slideXhtml(inner, 0, 1, { fit: k });
+    // a block that is only tilted or nudged with a transform is not overflowing: measure the layout without transforms
+    fitHost.shadowRoot.innerHTML = slideXhtml(inner, 0, 1, { fit: k }) + "<style>.fit *{transform:none!important}</style>";
     const f = fitHost.shadowRoot.querySelector(".fit"); if (!f) return 1;
     let bottom = 0; for (const ch of f.children) bottom = Math.max(bottom, ch.offsetTop + ch.offsetHeight);
     if (Math.max(bottom, f.scrollHeight) <= f.clientHeight + 2 && f.scrollWidth <= f.clientWidth + 2) { fitHost.shadowRoot.innerHTML = ""; return k; }
@@ -2912,12 +2925,12 @@ function slideFit(inner) {
 const slideCache = new Map();
 // Draws one image of a set to a canvas. set: { slides, shotUrls, label }. o: { scale, bare }
 async function renderSlide(set, i, o = {}) {
-  const sl = set.slides[i]; const n = set.slides.length; const scale = o.scale || 1;
-  const key = JSON.stringify([sl.html, i, n, !!o.bare, set.label, logoState.assetId || "", (set.shotUrls || []).map(u => u.length)]);
+  const sl = set.slides[i]; const n = set.slides.length; const scale = o.scale || 1; const html = sl.html;
+  const key = JSON.stringify([html, i, n, !!o.bare, set.label, logoState.assetId || "", (set.shotUrls || []).map(u => u.length)]);
   let img = slideCache.get(key);
   if (!img) {
     await ensureFonts(); const fontCss = await slideFontCss(); await slideFontsWarm(fontCss);
-    let inner; try { inner = cleanSlideHtml(sl.html, set.shotUrls || []); } catch (e) { inner = `<p class="lead">Không đọc được HTML của ảnh này.</p>`; }
+    let inner; try { inner = cleanSlideHtml(html, set.shotUrls || []); } catch (e) { inner = `<p class="lead">Không đọc được HTML của ảnh này.</p>`; }
     const xhtml = slideXhtml(inner, i, n, { fit: slideFit(inner), bare: o.bare, fontCss, label: set.label });
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CW}" height="${CH}" viewBox="0 0 ${CW} ${CH}"><foreignObject x="0" y="0" width="${CW}" height="${CH}">${xhtml}</foreignObject></svg>`;
     img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
@@ -3098,7 +3111,8 @@ Class có sẵn:
 - Chữ: "eyebrow" (nhãn nhỏ viết hoa), h1 (tiêu đề 84px; thêm class "xl" cho ảnh hook), h2, h3, <mark> (tô nền xanh một cụm trong tiêu đề), "lead" (câu dẫn), "muted", "blue", "red", "green", "mono".
 - Bố cục: "row", "col", "grid2", "grid3", "grow" (chiếm phần cao còn lại), "center", "rel" (position:relative để đặt nhãn chú thích bằng position:absolute).
 - Mô phỏng màn hình: "window" (cửa sổ trình duyệt hoặc app; bên trong có <div class="bar"><i></i><i></i><i></i><span class="url">ten-trang.vn/thanh-toan</span></div> rồi <div class="body">…</div>; thêm class "dark" cho terminal hoặc app nền tối), "phone" chứa <div class="screen">…</div> (điện thoại), "notif" (thông báo: <div class="ico">…</div><div><b>Tiêu đề</b>nội dung</div>), "bubble" và "bubble me" (tin nhắn chat), "ln" kèm "ok", "bad", "dim" (dòng log hay code trong cửa sổ tối), table class "t" với tr class "hi" hoặc "bad" (bảng dữ liệu), "btn", "btn ghost", "field" (nút và ô nhập giả), "kpi" (con số rất lớn; "kpi red").
-- Khối chữ: "card" (thẻ trắng; bên trong có thể có <div class="ico">emoji</div>, h3, p), "pill" kèm "red", "green", "dark", "solid", "alert" (nhãn nhỏ), ul class "ticks" (gạch đầu dòng), "quote" (thẻ câu), "num" (vòng tròn đánh số), "hr".
+- Khối chữ: "card" (thẻ trắng đổ bóng; bên trong có thể có <div class="ico">emoji</div>, h3, p; thêm "bad" viền đỏ, "good" viền xanh lá, "dark" nền tối), "glass" (thẻ kính mờ), "pill" kèm "red", "green", "dark", "solid", "alert" (nhãn nhỏ), ul class "ticks" (gạch đầu dòng), "quote" (thẻ câu), "num" (vòng tròn đánh số), "step" (một bước: <div class="step"><div class="num">1</div><div>…</div></div>), "hr".
+- Điểm nhấn (dùng thay cho style inline dài): "callout" (nhãn đỏ chú thích, đặt bằng style="top:…;left:…" bên trong khối "rel"; thêm "blue" hoặc "green"), "tilt-l" và "tilt-r" (xoay nhẹ một cửa sổ, điện thoại hay thẻ), "vs" (vòng tròn VS đặt giữa hai bên so sánh), "arrow" (mũi tên → lớn giữa các khối), "meter" (thanh ngang so độ lớn: <div class="meter red"><i style="width:80%"></i></div>).
 Cỡ chữ nhỏ nhất 24px. Đặt chiều cao rõ ràng cho khối mô phỏng (ví dụ style="height:560px") hoặc dùng class "grow" để nội dung không tràn khỏi vùng 1096px.
 Ví dụ một ảnh "bằng chứng" (điện thoại nhận hai thông báo trừ tiền):
 <div class="eyebrow">Chuyện gì xảy ra</div><h1>Bấm một lần, <mark>trừ hai lần</mark></h1><div class="row grow" style="align-items:center"><div class="phone"><div class="screen"><b style="font-size:30px">Thông báo</b><div class="notif"><div class="ico">₫</div><div><b>Ngân hàng · 10:00:02</b>TK 1234: -500.000đ. Thanh toán vé A17.</div></div><div class="notif" style="border-color:#FF9AA2"><div class="ico" style="background:#E5484D">₫</div><div><b>Ngân hàng · 10:00:06</b>TK 1234: -500.000đ. Thanh toán vé A17.</div></div></div></div><div class="col" style="flex:1"><span class="pill alert">Cùng một vé</span><h3>Hai giao dịch giống hệt, cách nhau 4 giây.</h3><p class="muted" style="font-size:30px">Khách chỉ nhận được một vé.</p></div></div>
@@ -3196,6 +3210,69 @@ Chỉ trả về JSON: {"html": "HTML của ảnh, một dòng, dùng dấu nhá
 // What an image shows until its own request comes back.
 function carPlaceholderHtml(p, i, n) {
   return `<div class="eyebrow">Ảnh ${i + 1}/${n} · AI đang thiết kế</div><h1>${accentHtml(p.h1 || "Đang dựng hình")}</h1>${p.visual ? `<div><span class="pill solid">${esc2(p.visual)}</span></div>` : ""}<div class="quote grow" style="display:flex;align-items:center;color:#52627D;font-weight:500;font-size:34px">${esc2(p.idea)}</div>`;
+}
+/* ---- AI image set, the fast way ----
+   The no-AI set is shown at once, then the AI redraws it: a few requests, each redrawing several images in a row and
+   answering in plain text (no JSON), read while it is being written so an image appears as soon as its HTML is
+   complete. No planning request: the no-AI set already decided which scene each image shows. The instructions are
+   sent once per request, not once per image, and the "quick" tier answers without thinking first. */
+const CAR_FAST_HINT = { terminal: "terminal hoặc cửa sổ code nền tối, dòng then chốt tô nổi", split: "so sánh hai bên (trước và sau, sai và đúng)", flow: "sơ đồ luồng có mũi tên, hoặc màn hình nơi luồng đó hiện ra", steps: "các bước đánh số hoặc dòng thời gian", statement: "một màn hình minh họa (app, thông báo, bảng dữ liệu) hoặc một con số rất lớn", bento: "lưới thẻ có icon" };
+// What each image of the no-AI set is: its role, the scene it came from, and the words on it.
+function carFastItems(sc, set) {
+  const body = sc.scenes.map((x, k) => k).filter(k => sc.scenes[k].layout !== "outro"); const n = set.slides.length;
+  return set.slides.map((sl, i) => {
+    const q = (/data-q="([^"]+)"/.exec(sl.html) || [])[1] || ""; const m = /^(\d+):([a-z]+):/.exec(q);
+    const role = m ? "body" : q === "cover" || i === 0 ? "hook" : q === "cta" || i === n - 1 ? "cta" : "body";
+    const words = []; const doc = new DOMParser().parseFromString(`<body>${sl.html}</body>`, "text/html"); const w = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const t = w.currentNode.nodeValue.replace(/\s+/g, " ").trim(); if (t) words.push(t); }
+    return { i, role, scene: m ? +m[1] : role === "hook" && body.length ? body[0] : -1, hint: m ? CAR_FAST_HINT[m[2]] || "" : role === "hook" ? "màn hình cho thấy ngay hậu quả hoặc kết quả đáng chú ý nhất" : role === "cta" ? "danh sách việc làm thử có đánh số, và câu hỏi mời bình luận" : "", text: words.join(" | ").slice(0, 700), description: sl.description };
+  });
+}
+function carFastPrompt(sc, items, part, note, shots) {
+  const n = items.length; const scenes = carouselScenes(sc); const mine = new Set(part.map(x => x.i));
+  const block = (it) => { const s = it.role === "cta" ? null : scenes.find(x => x.i === it.scene);
+    return `### ẢNH ${it.i + 1}/${n}${it.role === "hook" ? " · ảnh HOOK mở bài (h1 dùng class \"xl\")" : it.role === "cta" ? " · ảnh cuối TỚI LƯỢT BẠN (vài việc người xem tự làm thử được và một câu hỏi mời bình luận)" : ""}${it.hint ? `\nGợi ý kiểu hình: ${it.hint}. Đổi được nếu bạn có ý hay hơn.` : ""}\nChữ trên bản nháp: ${it.text}${s ? `\nNội dung gốc (cảnh của kịch bản): ${JSON.stringify(s)}` : ""}`; };
+  const others = items.filter(x => !mine.has(x.i));
+  return `Bạn là ART DIRECTOR kiêm frontend developer của kênh CodeLens (bài đăng ảnh giải thích công nghệ cho lập trình viên Việt Nam). Một bài đăng ảnh nhiều trang (carousel) đã có BẢN NHÁP dựng theo khuôn: chữ đúng kịch bản nhưng chưa có hình. Hãy THIẾT KẾ LẠI ${part.length} ảnh dưới đây bằng HTML cho đẹp và có hình, giữ đúng nội dung.${note ? `\nYêu cầu của người dùng cho cả bài (ưu tiên làm theo): ${note}` : ""}
+
+${CAR_PRINCIPLES}
+BÁM KỊCH BẢN: mọi khái niệm, con số, tên thành phần và kết luận trên ảnh phải có trong "Chữ trên bản nháp" hoặc "Nội dung gốc" của ảnh đó. Không thêm tính năng, số liệu hay tình tiết mới. Giữ thuật ngữ tiếng Anh chuẩn, tiếng Việt tự nhiên, không dùng ẩn dụ đời thường thay cho kỹ thuật, không bịa trải nghiệm cá nhân.
+HAI ẢNH LIỀN NHAU KHÔNG DÙNG CÙNG MỘT KIỂU HÌNH.
+VIẾT GỌN: ưu tiên class có sẵn, chỉ thêm style inline ở chỗ cần; không chú thích, không thụt dòng, không giải thích. Một ảnh thường chỉ cần 1.500–3.000 ký tự HTML.
+${sc.format === "algo" ? `Đây là bài giải thuật toán: nếu nội dung gốc có "steps" thì vẽ đúng trạng thái dữ liệu theo các bước đó (ô hoặc nút đang xét tô cam, phần đã xong làm mờ, con trỏ và biến ghi bên cạnh); code đặt trong cửa sổ "window dark", mỗi dòng một div "ln", dòng then chốt class "ok".\n` : ""}
+${shotsNote(shots)}
+
+${SLIDE_GUIDE}
+
+Bối cảnh của cả bài: ${JSON.stringify({ title: sc.title, category: sc.category, hook: sc.hook, case: sc.metaphor, concept: sc.concept })}
+${others.length ? `Bài có ${n} ảnh. Các ảnh người khác đang làm (đừng lặp ý của chúng): ${others.map(x => `${x.i + 1}. ${x.text.split(" | ").slice(0, 3).join(" · ").slice(0, 90)}`).join("; ")}\n` : ""}
+CÁC ẢNH BẠN LÀM:
+${part.map(block).join("\n\n")}
+
+TRẢ VỀ đúng dạng dưới đây, theo thứ tự ảnh, không JSON, không markdown, không lời dẫn. Dòng đánh dấu đứng riêng một dòng:
+@@ẢNH <số của ảnh>
+<HTML của ảnh đó>
+(lặp lại cho từng ảnh)
+@@HẾT`;
+}
+// Reads the answer while it is still being written. done: images whose HTML is complete (index → HTML); cur: the one being written.
+function carFastParse(text) {
+  const t = String(text || "").replace(/^[ \t]*```[a-z]*[ \t]*$/gim, "");
+  const marks = []; const re = /^[ \t]*@@([^\n]*)$/gm; let m;
+  while ((m = re.exec(t))) { const d = /(\d+)/.exec(m[1]); marks.push({ at: m.index, end: re.lastIndex, no: d ? +d[1] : 0 }); }
+  const done = {}; let cur = null;
+  marks.forEach((mk, k) => { if (!mk.no) return; const nx = marks[k + 1]; const html = t.slice(mk.end, nx ? nx.at : t.length).trim(); if (nx) done[mk.no - 1] = html; else cur = { i: mk.no - 1, html }; });
+  return { done, cur };
+}
+function carCaptionPrompt(sc, items) {
+  return `Bạn viết caption cho MỘT BÀI ĐĂNG ẢNH nhiều trang (carousel) trên Facebook của kênh CodeLens (giải thích công nghệ cho lập trình viên Việt Nam), từ kịch bản dưới đây.
+Bài có ${items.length} ảnh theo thứ tự: ${items.map(x => `${x.i + 1}. ${x.role === "hook" ? "(hook) " : x.role === "cta" ? "(tới lượt bạn) " : ""}${x.text.split(" | ").slice(0, 3).join(" · ").slice(0, 100)}`).join("; ")}.
+Mỗi phần của caption ứng với ĐÚNG MỘT ảnh, cùng thứ tự: dòng 1 là hook kết bằng 👇; mỗi ảnh giữa một dòng mở bằng "👉 " hoặc emoji hợp nội dung; rồi câu hỏi mời bình luận kết bằng 👇; dòng cuối 4–6 hashtag gọn có #CodeLens. Dưới 1.100 ký tự, không dùng markdown.
+Quy tắc: mọi thông tin phải có trong kịch bản; giữ thuật ngữ tiếng Anh chuẩn; tiếng Việt tự nhiên, câu ngắn; không dùng ẩn dụ đời thường thay cho kỹ thuật; không bịa trải nghiệm cá nhân.${sc.format === "algo" ? ` Đây là bài giải thuật toán: caption ghi tên bài, đề tóm tắt, ý tưởng, độ phức tạp${sc.sourceUrl ? ` và link đề ${sc.sourceUrl}` : ""}.` : ""}
+
+Kịch bản: ${JSON.stringify({ title: sc.title, category: sc.category, hook: sc.hook, case: sc.metaphor, concept: sc.concept, scenes: sc.scenes.map(x => ({ heading: x.heading, subtitle: x.subtitle, narration: x.narration })).filter(x => x.heading || x.narration) })}
+
+Chỉ trả về JSON: {"caption": "..."}`;
 }
 function slideEditPrompt(sc, slide, i, n, ask, shots) {
   return `${STYLE_RULES}
@@ -4634,6 +4711,7 @@ function aiError(err) {
   if (code === "not_granted") return "Bạn chưa cho phép trang dùng Claude. Mở menu Quyền của artifact để bật lại.";
   if (code === "rate_limited") return "Claude đang bận vì quá nhiều yêu cầu. Thử lại sau ít phút.";
   if (code === "invalid_json" || code === "empty_completion") return "AI trả về kết quả không đọc được. Thử lại một lần nữa.";
+  if (code === "cancelled") return "Đã dừng.";
   return "AI gặp lỗi: " + ((err && (err.message || code)) || "không rõ");
 }
 function setAiBusy(on, msg) {
@@ -5154,7 +5232,7 @@ $("fb-publish").addEventListener("click", () => fbPublish("video"));
 $("fb-reel").addEventListener("click", () => fbPublish("reel"));
 
 /* ================= carousel panel ================= */
-const car = { id: "", script: null, caption: "", slides: [], shots: [], sel: 0, gen: 0, aiRun: 0 };
+const car = { id: "", script: null, caption: "", slides: [], shots: [], sel: 0, gen: 0, aiRun: 0, aiStop: null };
 const carSet_ = () => ({ slides: car.slides, shotUrls: car.shots.map(s => s.url || ""), label: car.script ? car.script.category : "" });
 async function carDrawThumbs() {
   const gen = ++car.gen; const el = $("car-strip"); const set = carSet_();
@@ -5177,8 +5255,21 @@ function carFill() {
   ["car-desc", "car-html", "car-ask", "car-up", "car-down", "car-del"].forEach(id => $(id).disabled = !has);
   $("car-layout").disabled = !carQuickInfo(sl);
   $("car-edit").disabled = !has || !cap.sample;
-  ["car-zip", "car-save", "car-post", "car-reel", "car-mp4"].forEach(id => $(id).disabled = !car.slides.length);
+  ["car-zip", "car-save", "car-post", "car-reel", "car-mp4"].forEach(id => $(id).disabled = !car.slides.length || !!car.aiStop);
   carDrawSel();
+}
+// One image changed: redraw its thumbnail, and the big preview when it is the selected image. A later change wins.
+const carVer = new WeakMap();
+async function carRedraw(sl) {
+  const k = car.slides.indexOf(sl); if (k < 0) return;
+  const v = (carVer.get(sl) || 0) + 1; carVer.set(sl, v); const live = () => carVer.get(sl) === v && car.slides[k] === sl;
+  try {
+    const set = carSet_(); const small = await renderSlide(set, k, { scale: 0.2 }); if (!live()) return;
+    const b = $("car-strip").children[k]; if (b) b.replaceChildren(small);
+    if (k !== car.sel) return;
+    const big = await renderSlide(set, k, { scale: 0.5 }); if (!live() || k !== car.sel) return;
+    const cv = $("car-prev"); const c = cv.getContext("2d"); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(big, 0, 0);
+  } catch (e) {}
 }
 function carSet(c) { car.caption = c ? c.caption : ""; car.slides = c ? c.slides.map(x => ({ ...x })) : []; car.sel = 0; $("car-caption").value = car.caption; carDrawThumbs(); carFill(); }
 let carTimer = 0;
@@ -5218,7 +5309,7 @@ async function carLoadShots(list) { // saved screenshots come back from the asse
 const carShotsMeta = () => car.shots.map(s => ({ label: s.label }));
 async function openCarousel(id) {
   const s = state.scripts.get(id); if (!s) { toast("Lưu kịch bản trước đã."); return; }
-  car.aiRun++; ["car-quick", "car-save", "car-zip", "car-mp4", "car-post", "car-reel"].forEach(k => { $(k).disabled = false; });
+  car.aiRun++; if (car.aiStop) car.aiStop(); car.aiStop = null; $("car-stop").hidden = true; $("car-mode").disabled = false; ["car-quick", "car-save", "car-zip", "car-mp4", "car-post", "car-reel"].forEach(k => { $(k).disabled = false; });
   car.id = id; car.script = s; car.shots = []; carShotsRender(); carModelFill();
   $("car-name").textContent = `${s.title} · ảnh 1080×1350, nền sáng, logo ở góc trên trái, số trang ở bên phải`;
   $("car-msg").textContent = s.carousel ? "" : "Chưa có bộ ảnh: đây là bản tạo nhanh không dùng AI. Bấm “AI thiết kế bộ ảnh” để AI dựng hình bằng chứng cho từng ảnh.";
@@ -5246,37 +5337,97 @@ $("car-layout").addEventListener("click", () => {
   sl.html = quickSlideHtml(s, q.idx, next, q.no); $("car-html").value = sl.html; carDrawThumbs(); carDrawSel();
   $("car-msg").textContent = `Ảnh ${car.sel + 1}: bố cục “${QUICK_NAMES[next] || next}” (${cands.indexOf(next) + 1}/${cands.length}).`;
 });
-// Buttons that must wait while the AI is still filling images in (saving or exporting then would keep placeholders).
+// Buttons that must wait while the AI is still filling images in (saving or exporting then would keep unfinished images).
 const CAR_HOLD = ["car-ai", "car-quick", "car-save", "car-zip", "car-mp4", "car-post", "car-reel"];
+const carNoAiHtml = (script, i, n, scene) => { const body = script.scenes.map((sc, k) => k).filter(k => script.scenes[k].layout !== "outro"); const idx = scene !== undefined && scene >= 0 ? scene : i === n - 1 ? body[body.length - 1] : body[0]; return idx === undefined ? "" : quickSlideHtml(script, idx, quickCandidates(script.scenes[idx])[0], i + 1); };
+// Thorough way: a plan first, then one request per image.
+async function carAiDeep({ run, script, note, shots, say, secs, ctl }) {
+  const stopped = () => ctl.signal.aborted; const opt = (tier) => ({ ...aiOpts("image", tier), signal: ctl.signal });
+  say('<span class="spin"></span> Bước 1/2: Claude đang lên dàn ý bộ ảnh…');
+  const plan = normCarPlan(await sampleJsonRetry(carouselPlanPrompt(script, note, shots), opt("complex"), 2), script);
+  if (!plan) throw { code: "invalid_json" };
+  if (run !== car.aiRun) return;
+  const n = plan.slides.length; const planSecs = secs();
+  carSet({ caption: plan.caption, slides: plan.slides.map((x, i) => normSlide({ html: carPlaceholderHtml(x, i, n), description: x.description })) });
+  const slots = car.slides.slice(); // an image is found again by its object, so reordering or deleting meanwhile is safe
+  let done = 0; const failed = []; let lastErr = null;
+  const status = () => say(`<span class="spin"></span> Bước 2/2: đã xong ${done}/${n} ảnh (${secs()} giây). Ảnh nào xong sẽ hiện ngay.`);
+  const put = (i, html) => { if (run !== car.aiRun || car.slides.indexOf(slots[i]) < 0) return; slots[i].html = String(html).slice(0, 24000); if (car.slides[car.sel] === slots[i]) $("car-html").value = slots[i].html; carRedraw(slots[i]); };
+  const one = async (i) => { const r = await sampleJsonRetry(carouselSlidePrompt(script, plan, i, note, shots), opt("default"), 2); const html = r && typeof r.html === "string" ? r.html.trim() : ""; if (!html) throw { code: "invalid_json" }; return html; };
+  status();
+  let next = 0;
+  const worker = async () => { while (next < n && run === car.aiRun && !stopped()) { const i = next++; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); } };
+  await Promise.all(Array.from({ length: Math.min(LOCAL ? CAR_PARALLEL : 3, n) }, worker)); // claude.ai runs only a couple of requests at once
+  // an image that failed (rate limit, unreadable answer) gets one more try, alone; after that it takes a no-AI layout
+  if (!stopped()) for (const i of failed.splice(0)) { if (run !== car.aiRun) return; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); }
+  if (run !== car.aiRun) return;
+  for (let i = next; i < n; i++) failed.push(i); // never started because the user stopped
+  failed.forEach(i => { const html = carNoAiHtml(script, i, n, plan.slides[i].scenes[0]); if (html) put(i, html); });
+  const list = failed.map(i => i + 1).sort((x, y) => x - y).join(", ");
+  say(esc(stopped() ? `Đã dừng sau ${secs()} giây: AI dựng xong ${done}/${n} ảnh.${failed.length ? ` Các ảnh còn lại dùng bố cục tạo nhanh: ảnh ${list}.` : ""}`
+    : `Đã thiết kế ${done}/${n} ảnh trong ${secs()} giây (dàn ý ${planSecs} giây).` + (failed.length ? ` ${failed.length} ảnh AI không dựng được (${aiError(lastErr)}) nên dùng bố cục tạo nhanh: ảnh ${list}.` : " Chưa ưng ảnh nào thì chọn ảnh đó rồi nhắn ở ô “Sửa ảnh này bằng lời”.")));
+}
+// Fast way: the no-AI set at once, then a few requests redraw it; each image appears while its HTML is being written.
+async function carAiFast({ run, script, note, shots, say, secs, ctl }) {
+  const quick = quickSlides(script); carSet(quick);
+  const slots = car.slides.slice(); const n = slots.length; const orig = slots.map(x => x.html);
+  const items = carFastItems(script, quick);
+  const K = Math.max(1, Math.min(LOCAL ? 4 : 2, Math.ceil(n / 2))); // claude.ai runs only a couple of requests at once
+  const parts = Array.from({ length: K }, (_, k) => items.slice(Math.round(k * n / K), Math.round((k + 1) * n / K))).filter(p => p.length);
+  const st = new Array(n).fill("wait"); let firstSecs = 0; let lastErr = null; let by = ""; // wait | draw | done
+  // a model the user picked is asked for low effort too, so that it starts writing sooner (the quick tier already does)
+  const opts = (kind) => { const o = aiOpts(kind, "quick"); return o.model ? { ...o, effort: "low" } : o; };
+  const count = () => st.filter(x => x === "done").length;
+  const put = (i, html) => { if (run !== car.aiRun || car.slides.indexOf(slots[i]) < 0) return; slots[i].html = String(html).slice(0, 24000); if (car.slides[car.sel] === slots[i]) $("car-html").value = slots[i].html; carRedraw(slots[i]); };
+  const status = () => { const d = st.map((x, i) => x === "draw" ? i + 1 : 0).filter(Boolean); say(`<span class="spin"></span> AI đang vẽ lại: xong ${count()}/${n} ảnh${d.length ? `, đang vẽ ảnh ${d.join(", ")}` : ""} (${secs()} giây). Ảnh nào xong sẽ thay vào bản tạo nhanh.`); };
+  const runPart = async (part) => {
+    const mine = new Set(part.map(x => x.i)); let lastDraw = 0;
+    const finish = (i, html) => { if (st[i] === "done" || !mine.has(i) || html.length < 40) return; put(i, html); st[i] = "done"; if (!firstSecs) firstSecs = secs(); };
+    const apply = (text, end) => {
+      const p = carFastParse(text);
+      Object.keys(p.done).forEach(k => finish(+k, p.done[k]));
+      const c = p.cur; if (!c || !mine.has(c.i) || st[c.i] === "done") return;
+      if (end) { finish(c.i, c.html); return; }
+      st[c.i] = "draw"; const now = performance.now(); const h = c.html.slice(0, c.html.lastIndexOf(">") + 1);
+      if (h.length > 200 && now - lastDraw > 700) { lastDraw = now; put(c.i, h); } // show the image taking shape
+    };
+    try {
+      const r = await cap.sample(carFastPrompt(script, items, part, note, shots), { ...opts("image"), cache: false, signal: ctl.signal, onText: ({ text }) => { if (run === car.aiRun && !ctl.signal.aborted) apply(text, false); } });
+      if (run === car.aiRun) apply(r && r.text, !(r && r.truncated));
+      if (r && r.modelApplied) by = String(r.modelApplied);
+    } catch (e) { if (run === car.aiRun && e && typeof e.text === "string" && e.text) apply(e.text, false); lastErr = e; }
+    // an image the answer never finished goes back to its no-AI version
+    part.forEach(x => { if (st[x.i] !== "done") { st[x.i] = "wait"; if (slots[x.i].html !== orig[x.i]) put(x.i, orig[x.i]); } });
+  };
+  status(); const tick = setInterval(() => { if (run === car.aiRun) status(); }, 500);
+  try {
+    const jobs = parts.map(runPart);
+    // the caption is short, so it does not hold the images back; it replaces the template caption unless the user has edited it
+    const cap2 = sampleJsonRetry(carCaptionPrompt(script, items), { ...opts("light"), signal: ctl.signal }, 2).then(r => { const c = r && typeof r.caption === "string" ? r.caption.trim() : ""; if (c && run === car.aiRun && car.caption === quick.caption) { car.caption = c.slice(0, 2200); $("car-caption").value = car.caption; } }, () => {});
+    await Promise.all(jobs);
+    // one more request for the images that did not come back (not after a stop, a refusal of access or a rate limit)
+    const left = items.filter(x => st[x.i] !== "done"); const code = lastErr && lastErr.code;
+    if (left.length && run === car.aiRun && !ctl.signal.aborted && !["rate_limited", "not_granted", "no_api_key", "bad_api_key", "permission_denied", "sampling_disabled"].includes(code)) { lastErr = null; await runPart(left); }
+    await cap2;
+  } finally { clearInterval(tick); }
+  if (run !== car.aiRun) return;
+  const done = count(); const kept = st.map((x, i) => x === "done" ? 0 : i + 1).filter(Boolean);
+  say(esc(ctl.signal.aborted ? `Đã dừng sau ${secs()} giây: AI vẽ lại ${done}/${n} ảnh, các ảnh còn lại giữ bản tạo nhanh.`
+    : `AI đã vẽ lại ${done}/${n} ảnh trong ${secs()} giây${firstSecs ? ` (ảnh đầu tiên xong sau ${firstSecs} giây)` : ""}${by ? `, model ${by}` : ""}.` + (kept.length ? ` Ảnh ${kept.join(", ")} giữ bản tạo nhanh${lastErr ? ` (${aiError(lastErr)})` : ""}.` : " Chưa ưng ảnh nào thì chọn ảnh đó rồi nhắn ở ô “Sửa ảnh này bằng lời”, hoặc đổi sang cách “Kỹ”.")));
+}
+try { const m = localStorage.getItem("codelens.carMode"); if (m === "fast" || m === "deep") $("car-mode").value = m; } catch (e) {}
+$("car-mode").addEventListener("change", () => { try { localStorage.setItem("codelens.carMode", $("car-mode").value); } catch (e) {} });
+$("car-stop").addEventListener("click", () => { if (car.aiStop) { $("car-stop").disabled = true; car.aiStop(); } });
 $("car-ai").addEventListener("click", async () => {
   if (!cap.sample) return;
   const run = ++car.aiRun; const t0 = performance.now(); const secs = () => Math.max(1, Math.round((performance.now() - t0) / 1000));
   const script = car.script; const note = $("car-note").value.trim().slice(0, 400); const shots = carShotsMeta();
-  const was = CAR_HOLD.map(id => $(id).disabled); CAR_HOLD.forEach(id => { $(id).disabled = true; });
+  const ctl = new AbortController(); if (car.aiStop) car.aiStop(); car.aiStop = () => ctl.abort();
+  CAR_HOLD.forEach(id => { $(id).disabled = true; }); $("car-mode").disabled = true; $("car-stop").hidden = false; $("car-stop").disabled = false;
   const say = (html) => { if (run === car.aiRun) $("car-msg").innerHTML = html; };
-  say('<span class="spin"></span> Bước 1/2: Claude đang lên dàn ý bộ ảnh…');
-  try {
-    const plan = normCarPlan(await sampleJsonRetry(carouselPlanPrompt(script, note, shots), aiOpts("image", "complex"), 2), script);
-    if (!plan) throw { code: "invalid_json" };
-    if (run !== car.aiRun) return;
-    const n = plan.slides.length; const planSecs = secs();
-    carSet({ caption: plan.caption, slides: plan.slides.map((x, i) => normSlide({ html: carPlaceholderHtml(x, i, n), description: x.description })) });
-    const slots = car.slides.slice(); // an image is found again by its object, so reordering or deleting meanwhile is safe
-    let done = 0; const failed = []; let lastErr = null;
-    const status = () => say(`<span class="spin"></span> Bước 2/2: đã xong ${done}/${n} ảnh (${secs()} giây). Ảnh nào xong sẽ hiện ngay.`);
-    const put = (i, html) => { if (run !== car.aiRun) return; const k = car.slides.indexOf(slots[i]); if (k < 0) return; slots[i].html = String(html).slice(0, 24000); carDrawThumbs(); if (k === car.sel) { $("car-html").value = slots[i].html; carDrawSel(); } };
-    const one = async (i) => { const r = await sampleJsonRetry(carouselSlidePrompt(script, plan, i, note, shots), aiOpts("image", "default"), 2); const html = r && typeof r.html === "string" ? r.html.trim() : ""; if (!html) throw { code: "invalid_json" }; return html; };
-    status();
-    let next = 0;
-    const worker = async () => { while (next < n && run === car.aiRun) { const i = next++; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); } };
-    await Promise.all(Array.from({ length: Math.min(CAR_PARALLEL, n) }, worker));
-    // an image that failed (rate limit, unreadable answer) gets one more try, alone; after that it takes a no-AI layout
-    for (const i of failed.splice(0)) { if (run !== car.aiRun) return; try { put(i, await one(i)); done++; } catch (e) { failed.push(i); lastErr = e; } status(); }
-    if (run !== car.aiRun) return;
-    failed.forEach(i => { const body = script.scenes.map((sc, k) => k).filter(k => script.scenes[k].layout !== "outro"); const idx = plan.slides[i].scenes[0] !== undefined ? plan.slides[i].scenes[0] : i === n - 1 ? body[body.length - 1] : body[0]; if (idx !== undefined) put(i, quickSlideHtml(script, idx, quickCandidates(script.scenes[idx])[0], i + 1)); });
-    say(esc(`Đã thiết kế ${done}/${n} ảnh trong ${secs()} giây (dàn ý ${planSecs} giây).` + (failed.length ? ` ${failed.length} ảnh AI không dựng được (${aiError(lastErr)}) nên dùng bố cục tạo nhanh: ảnh ${failed.map(i => i + 1).sort((x, y) => x - y).join(", ")}.` : " Chưa ưng ảnh nào thì chọn ảnh đó rồi nhắn ở ô “Sửa ảnh này bằng lời”.")));
-  } catch (err) { say(esc(aiError(err))); }
-  finally { if (run === car.aiRun) CAR_HOLD.forEach((id, k) => { $(id).disabled = was[k]; }); }
+  try { await ($("car-mode").value === "deep" ? carAiDeep : carAiFast)({ run, script, note, shots, say, secs, ctl }); }
+  catch (err) { say(esc(ctl.signal.aborted ? "Đã dừng." : aiError(err))); }
+  finally { if (run === car.aiRun) { car.aiStop = null; $("car-stop").hidden = true; $("car-mode").disabled = false; $("car-ai").disabled = !cap.sample; $("car-quick").disabled = false; ["car-zip", "car-save", "car-post", "car-reel", "car-mp4"].forEach(id => { $(id).disabled = !car.slides.length; }); } }
 });
 $("car-edit").addEventListener("click", async () => {
   const i = car.sel; const sl = car.slides[i]; const ask = $("car-ask").value.trim(); if (!sl || !cap.sample) return;
@@ -5667,6 +5818,6 @@ fillSelects(); renderLogoPanel(); renderList(); renderVoicePanel(); renderModelP
 ensureFonts().then(() => { pv.draw(); renderLogoPanel(); }); pv.draw();
 encInfo();
 initCaps();
-window.__codelens = { carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
+window.__codelens = { putScript, carFastItems, carFastPrompt, carFastParse, carCaptionPrompt, carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
 })();
 </script>

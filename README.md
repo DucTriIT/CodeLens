@@ -155,11 +155,11 @@ Mỗi kịch bản có nút **Bộ ảnh (carousel)** trong trình soạn. Nút 
 Cách dùng:
 - **Bài này nhằm làm gì:** một dòng định hướng cho AI, ví dụ "giới thiệu tính năng, lấy 2 app mình đã làm làm ví dụ".
 - **Ảnh chụp màn hình thật:** tải lên tối đa 6 ảnh và ghi mỗi ảnh là gì. AI đặt chúng vào khung trình duyệt hoặc điện thoại làm bằng chứng. Không có ảnh thì AI tự nghĩ và dựng hình ví dụ.
-- **AI thiết kế bộ ảnh:** chạy hai bước để không phải chờ cả bộ trong một câu trả lời dài.
-  1. **Dàn ý:** một lần gọi ngắn viết caption và quyết định mỗi ảnh cho thấy gì, lấy nội dung từ cảnh nào của kịch bản, dùng kiểu hình nào và dữ kiện nào phải hiện đúng. Mỗi phần của caption ứng với đúng một ảnh, cùng thứ tự.
-  2. **Dựng ảnh:** mỗi ảnh một lần gọi riêng, chạy song song tối đa 5 ảnh, ảnh nào xong hiện ngay ảnh đó. Mỗi lần gọi chỉ nhận các cảnh mà dàn ý giao cho ảnh đó, nên ảnh bám kịch bản; dàn ý giao cho mỗi ảnh một kiểu hình khác nhau, nên các ảnh không trùng bố cục.
+- **AI thiết kế bộ ảnh:** có hai cách, chọn ở ô bên cạnh nút.
+  - **Nhanh (mặc định):** bộ ảnh tạo nhanh hiện ngay, rồi AI vẽ lại từng ảnh thành hình có bằng chứng. Vài yêu cầu chạy cùng lúc (4 khi chạy local, 2 trên claude.ai vì ở đó chỉ vài yêu cầu được chạy một lúc), mỗi yêu cầu vẽ vài ảnh liền nhau. Câu trả lời được đọc trong lúc AI còn đang viết, nên ảnh hiện dần và thay vào ngay khi xong. Không có bước dàn ý: bản tạo nhanh đã quyết định mỗi ảnh lấy cảnh nào. Phần hướng dẫn chỉ gửi một lần cho mỗi yêu cầu, và yêu cầu dùng mức "quick" (không nghĩ trước trên Haiku 5.5 và Sonnet 5.5, effort thấp trên Opus 5.5). Caption do một yêu cầu ngắn viết song song. Ảnh nào AI không vẽ xong thì giữ bản tạo nhanh.
+  - **Kỹ:** hai bước. (1) **Dàn ý:** một lần gọi viết caption và quyết định mỗi ảnh cho thấy gì, lấy nội dung từ cảnh nào, dùng kiểu hình nào và dữ kiện nào phải hiện đúng. (2) **Dựng ảnh:** mỗi ảnh một lần gọi riêng, chạy song song (5 khi chạy local, 3 trên claude.ai), mỗi lần chỉ nhận các cảnh mà dàn ý giao cho ảnh đó. Chậm hơn và tốn token hơn cách Nhanh, đổi lại AI tự chọn số ảnh và mạch kể. Ảnh nào lỗi được thử lại một lần; vẫn lỗi thì dùng bố cục tạo nhanh.
 
-  Ảnh nào lỗi (API giới hạn tốc độ, câu trả lời không đọc được) được thử lại một lần; vẫn lỗi thì ảnh đó dùng bố cục tạo nhanh và thông báo ghi rõ là ảnh số mấy. Trong lúc chạy, các nút lưu và tải bị khoá để không lưu nhầm ảnh đang dựng dở.
+  Nút **Dừng** hiện trong lúc chạy: yêu cầu đang chạy bị huỷ ngay (không tốn thêm token), ảnh đã xong được giữ. Trong lúc chạy, các nút lưu và tải bị khoá để không lưu nhầm ảnh đang vẽ dở.
 - **Sửa ảnh này bằng lời:** chọn một ảnh rồi nhắn, ví dụ "bớt chữ, thêm màn hình điện thoại báo trừ tiền 2 lần". Chỉ ảnh đó được dựng lại.
 - Sửa được mô tả của từng ảnh (đăng kèm ảnh đó), caption, thứ tự ảnh, và cả HTML nếu muốn sửa tay.
 - **Tạo nhanh (không AI):** dựng bộ ảnh từ kịch bản, mỗi ảnh một bố cục chọn theo chính cảnh đó, và khối chính tự giãn cho đầy ảnh. Không tốn AI.
@@ -174,7 +174,7 @@ Cách dùng:
   | Câu chốt | cảnh tiêu đề: một câu lớn và các ý phụ |
 
   Hai ảnh liền nhau không dùng cùng một bố cục nếu cảnh còn hợp với bố cục khác. Ảnh đầu là bìa kèm mục lục, ảnh cuối là lời mời làm thử. Nút **Đổi bố cục** chuyển ảnh đang chọn sang bố cục kế tiếp hợp với cảnh của nó.
-- **Model tạo ảnh:** chọn riêng trong khung bộ ảnh (hoặc ở tab Lịch & logo, mục "Thiết kế bộ ảnh"), tách khỏi model viết kịch bản. Model nhẹ rẻ hơn nhưng thiết kế thường đơn giản hơn.
+- **Model tạo ảnh:** chọn riêng trong khung bộ ảnh (hoặc ở tab Lịch & logo, mục "Thiết kế bộ ảnh"), tách khỏi model viết kịch bản. Model nhẹ rẻ hơn nhưng thiết kế thường đơn giản hơn. Tốc độ phụ thuộc nhiều nhất vào model: Haiku 5.5 viết nhanh nhất, Opus 5.5 chậm nhất. Khi chạy local, "Mặc định" là model trong `CODELENS_MODEL` (Opus 5.5 nếu không đặt); server ghi thời gian tới chữ đầu tiên và tổng thời gian của mỗi yêu cầu ra console (`first=…ms total=…ms`).
 - **Tải bộ ảnh (.zip):** các file `01.jpg`… kèm `caption-va-mo-ta.txt`.
 - **Tải clip ảnh cho Reels (.mp4):** ghép các ảnh thành clip dọc 1080×1920 không có âm thanh, mỗi ảnh 3–8 giây.
 - **Đăng thẳng lên Fanpage** (bản chạy trên máy, khi đã cấu hình Fanpage), có ô hẹn giờ 1–24 giờ:
