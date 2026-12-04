@@ -406,7 +406,19 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const parts = url.pathname.split("/").filter(Boolean);
   try {
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "same-origin");
+    res.setHeader("x-frame-options", "DENY");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, { "allow": "GET, HEAD, POST, PUT, PATCH, DELETE" });
+      return res.end();
+    }
+    if (req.method === "HEAD" && url.pathname === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end();
+    }
     if (req.method === "GET" && url.pathname === "/") return send(res, 200, renderPage(), "text/html; charset=utf-8");
+    if (req.method === "GET" && url.pathname === "/api/health") return send(res, 200, { ok: true, hasKey, dataDir: DATA, model: MODEL });
     if (req.method === "GET" && url.pathname === "/local-adapter.js") return send(res, 200, readFileSync(adapterPath), "text/javascript; charset=utf-8");
     if (req.method === "GET" && /^\/fonts\/bvp-(latin|vietnamese)-[4-8]00\.woff2$/.test(url.pathname)) { // embedded in exported carousel images
       const f = path.join(here, "public", url.pathname);
