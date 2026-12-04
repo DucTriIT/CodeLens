@@ -1,7 +1,7 @@
 <title>CodeLens</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
 <style>
 /* Layout: studio console — script list | editor | 9:16 monitor; dark-only by design, matching the clips it renders */
@@ -297,6 +297,12 @@ a.btn { text-decoration: none; color: inherit; }
       <span class="hint" id="b-msg"></span>
     </div>
     <div class="panel">
+      <h2>Hình vẽ riêng cho từng cảnh</h2>
+      <p class="hint">Sau khi viết xong kịch bản, AI vẽ thêm một hình riêng bằng HTML cho từng cảnh (terminal, bảng dữ liệu, log, màn hình app…), hiện dần theo lời đọc. Viết một clip sẽ lâu hơn và tốn thêm lượt gọi AI: một lượt chọn hình, rồi một đến hai lượt cho mỗi cảnh. Cảnh nào hình không vừa khung thì tự dùng bố cục mẫu. Tắt đi thì vẫn bấm được “AI vẽ hình riêng” trong trình soạn.</p>
+      <label class="toggle"><input type="checkbox" id="a-enabled"><span>AI vẽ hình riêng khi viết kịch bản</span></label>
+      <span class="hint" id="a-msg"></span>
+    </div>
+    <div class="panel">
       <h2>Cảnh kết: kêu gọi follow</h2>
       <p class="hint">Cảnh này tự thêm vào cuối mọi clip: logo lớn, nút “Theo dõi” được bấm, kèm lời đọc. Để trống ô nào thì dùng câu mặc định.</p>
       <label class="toggle"><input type="checkbox" id="o-enabled"><span>Tự thêm cảnh kết vào cuối clip</span></label>
@@ -311,7 +317,7 @@ a.btn { text-decoration: none; color: inherit; }
       <label class="f"><span>Gợi ý chủ đề, caption Facebook</span><select id="m-light"></select></label>
       <label class="f"><span>Viết kịch bản và lời thuyết minh</span><select id="m-write"></select></label>
       <label class="f"><span>Kiểm tra kỹ thuật</span><select id="m-review"></select></label>
-      <label class="f"><span>Thiết kế bộ ảnh (carousel)</span><select id="m-image"></select></label>
+      <label class="f"><span>Thiết kế bộ ảnh (carousel) và hình vẽ riêng của cảnh</span><select id="m-image"></select></label>
       <div class="row"><button class="btn small" id="m-preset">Dùng gợi ý tiết kiệm</button><span class="hint" id="m-msg"></span></div>
     </div>
     <div class="panel">
@@ -2095,6 +2101,7 @@ a.btn { text-decoration: none; color: inherit; }
 "use strict";
 /* ================= constants ================= */
 const W = 1080, H = 1920, FPS = 30;
+const CLIP_FPS = 60; // the script clip, when the browser can encode it; the image-set Reel and the WebM fallback use FPS
 const LOCAL = !!window.__CODELENS_LOCAL; // running from the local server with an API key
 const CATEGORIES = ["Network", "Backend", "Frontend", "Mobile", "Database", "Cloud", "DevOps", "Security", "AI", "Architecture", "Algorithm"];
 // Categories added after the first release: schedules saved before then get them switched on once.
@@ -2105,11 +2112,12 @@ const LAYOUTS = {
   compare: "So sánh 2 cột", "before-after": "Trước / Sau", stack: "Các tầng xếp chồng", grid: "Lưới",
   code: "Khung code (đoạn code hoặc cấu hình)",
   array: "Mô phỏng mảng (thuật toán chạy từng bước)",
+  free: "Tự do (hình vẽ riêng bằng HTML, chạy theo lời đọc)",
   outro: "Kết: kêu gọi follow kênh"
 };
 // Code scenes: up to CODE_MAX_LINES lines; a line starting with "!!" is highlighted.
 const CODE_MAX_LINES = 9, CODE_MAX_COLS = 46;
-const MONO = 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+const MONO = '"JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 const normCode = (v) => String(v || "").replace(/\r/g, "").replace(/\t/g, "  ").split("\n").slice(0, CODE_MAX_LINES).map(l => l.replace(/\s+$/, "").slice(0, CODE_MAX_COLS + 3)).join("\n").replace(/\n+$/, "");
 const codeLines = (sc) => normCode(sc.code).split("\n").filter((l, i, a) => l || a.length > 1).map(l => ({ hi: /^!!/.test(l), text: l.replace(/^!!\s?/, "").slice(0, CODE_MAX_COLS) }));
 // Array scenes: a row of cells and a list of steps. Each step says what happens and holds the state shown:
@@ -2161,6 +2169,10 @@ const SIMS = {};
 });
 const SIM_NAMES = Object.keys(SIMS);
 const isSim = (layout) => layout === "array" || !!SIMS[layout];
+// A scene of these layouts may carry its own picture in "html" (see "free-form scenes"). Layout "free" has nothing
+// else; any other layout keeps its actors and arrows, and is drawn from them when the picture cannot be used.
+const artLayout = (layout) => layout !== "title" && layout !== "outro" && !isSim(layout);
+const freeOn = (sc) => artLayout(sc.layout) && (sc.layout === "free" || !!String(sc.html || "").trim());
 // Helpers handed to scene modules, so a module needs nothing from this file's scope.
 let simHelpers = null;
 const simH = () => simHelpers || (simHelpers = {
@@ -2210,9 +2222,16 @@ function parseStep(text) {
 }
 const PARTS = { intro: "Mở bài", body: "Thân bài", outro: "Kết bài" };
 const STATUS_LABEL = { draft: "Nháp", queued: "Chờ render", rendering: "Đang render", done: "Đã render", failed: "Lỗi" };
-const COL = { bg: "#0B1120", bg2: "#0F1B33", grid: "rgba(77,184,255,0.05)", blue: "#4DB8FF", orange: "#FF8A1F",
-  teal: "#2ED3B7", violet: "#9B7BFF", red: "#FF5C6C", green: "#34D399", yellow: "#FFD43B", cyan: "#3FE0F5", white: "#F2F6FC",
-  muted: "#8C9BB5", disk: "#13203A", ink: "#0B1120" };
+const COL = { bg: "#090D16", bg2: "#0B151E", blue: "#38BDF8", orange: "#F59E0B",
+  teal: "#2DD4BF", violet: "#A78BFA", red: "#F43F5E", green: "#10B981", yellow: "#FBBF24", cyan: "#22D3EE", white: "#FFFFFF",
+  muted: "#94A3B8", disk: "#0F172A", ink: "#0B1120" };
+// The icon painters' own details keep their first colours: they are also rendered into the image set.
+const ICON_COL = { white: "#F2F6FC", orange: "#FF8A1F", ink: "#0B1120" };
+// Accent of a scene: the script's "accent", otherwise by its part of the story.
+const ACCENTS = { cyan: { c: "#38BDF8", rgb: "56,189,248" }, amber: { c: "#F59E0B", rgb: "245,158,11" }, emerald: { c: "#10B981", rgb: "16,185,129" }, violet: { c: "#A78BFA", rgb: "167,139,250" } };
+const accentOf = (sc) => ACCENTS[sc.accent] || ACCENTS[sc.part === "intro" ? "amber" : sc.part === "outro" ? "emerald" : "cyan"];
+// The part of the 1080x1920 frame that Reels, Shorts and TikTok leave uncovered.
+const SAFE = { l: 72, r: 970, t: 180, b: 1560 }, CX = (SAFE.l + SAFE.r) / 2;
 const FONT = '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif';
 
 /* ================= icons (flat, drawn in a 100×100 box centred on 0,0) ================= */
@@ -2227,42 +2246,42 @@ function personShape(c, x, y, s, col) {
 const ICONS = {
   person: { col: "blue", d(c, k) { personShape(c, 0, 0, 1, k); } },
   group: { col: "teal", d(c, k) { c.globalAlpha *= 0.65; personShape(c, -28, 6, 0.72, k); personShape(c, 28, 6, 0.72, k); c.globalAlpha /= 0.65; personShape(c, 0, -2, 0.9, k); } },
-  manager: { col: "violet", d(c, k) { personShape(c, 0, 0, 1, k); P(c); c.moveTo(0, 4); c.lineTo(-7, 14); c.lineTo(0, 38); c.lineTo(7, 14); c.closePath(); fillC(c, COL.orange); } },
+  manager: { col: "violet", d(c, k) { personShape(c, 0, 0, 1, k); P(c); c.moveTo(0, 4); c.lineTo(-7, 14); c.lineTo(0, 38); c.lineTo(7, 14); c.closePath(); fillC(c, ICON_COL.orange); } },
   cart: { col: "orange", d(c, k) { P(c); c.moveTo(-42, -30); c.lineTo(-30, -30); c.lineTo(-20, 16); c.lineTo(28, 16); c.lineTo(38, -16); c.lineTo(-26, -16); strokeC(c, k, 8); P(c); circ(c, -12, 32, 7); circ(c, 22, 32, 7); fillC(c, k); } },
-  shop: { col: "orange", d(c, k) { P(c); c.roundRect(-38, -6, 76, 46, 6); fillC(c, k); P(c); c.roundRect(-12, 12, 24, 28, 3); fillC(c, COL.ink); for (let i = 0; i < 4; i++) { P(c); c.moveTo(-44 + i * 22, -36); c.lineTo(-22 + i * 22, -36); c.lineTo(-22 + i * 22, -14); c.arc(-33 + i * 22, -14, 11, 0, Math.PI); c.closePath(); fillC(c, i % 2 ? COL.white : k); } } },
-  server: { col: "blue", d(c, k) { for (let i = 0; i < 3; i++) { P(c); c.roundRect(-38, -42 + i * 29, 76, 24, 6); fillC(c, k); P(c); circ(c, -24, -30 + i * 29, 4); fillC(c, COL.ink); P(c); c.moveTo(0, -30 + i * 29); c.lineTo(26, -30 + i * 29); strokeC(c, COL.ink, 4); } } },
-  database: { col: "teal", d(c, k) { P(c); c.ellipse(0, -30, 36, 12, 0, 0, Math.PI * 2); c.rect(-36, -30, 72, 62); c.ellipse(0, 32, 36, 12, 0, 0, Math.PI * 2); fillC(c, k); for (const y of [-30, -8, 12]) { P(c); c.ellipse(0, y, 36, 12, 0, 0, Math.PI); strokeC(c, COL.ink, 4); } } },
+  shop: { col: "orange", d(c, k) { P(c); c.roundRect(-38, -6, 76, 46, 6); fillC(c, k); P(c); c.roundRect(-12, 12, 24, 28, 3); fillC(c, ICON_COL.ink); for (let i = 0; i < 4; i++) { P(c); c.moveTo(-44 + i * 22, -36); c.lineTo(-22 + i * 22, -36); c.lineTo(-22 + i * 22, -14); c.arc(-33 + i * 22, -14, 11, 0, Math.PI); c.closePath(); fillC(c, i % 2 ? ICON_COL.white : k); } } },
+  server: { col: "blue", d(c, k) { for (let i = 0; i < 3; i++) { P(c); c.roundRect(-38, -42 + i * 29, 76, 24, 6); fillC(c, k); P(c); circ(c, -24, -30 + i * 29, 4); fillC(c, ICON_COL.ink); P(c); c.moveTo(0, -30 + i * 29); c.lineTo(26, -30 + i * 29); strokeC(c, ICON_COL.ink, 4); } } },
+  database: { col: "teal", d(c, k) { P(c); c.ellipse(0, -30, 36, 12, 0, 0, Math.PI * 2); c.rect(-36, -30, 72, 62); c.ellipse(0, 32, 36, 12, 0, 0, Math.PI * 2); fillC(c, k); for (const y of [-30, -8, 12]) { P(c); c.ellipse(0, y, 36, 12, 0, 0, Math.PI); strokeC(c, ICON_COL.ink, 4); } } },
   cloud: { col: "blue", d(c, k) { P(c); circ(c, -20, 6, 22); circ(c, 6, -10, 28); circ(c, 28, 8, 18); c.roundRect(-42, 6, 88, 26, 13); fillC(c, k); } },
-  browser: { col: "blue", d(c, k) { P(c); c.roundRect(-44, -34, 88, 68, 8); strokeC(c, k, 6); P(c); c.roundRect(-44, -34, 88, 18, [8, 8, 0, 0]); fillC(c, k); for (let i = 0; i < 3; i++) { P(c); circ(c, -34 + i * 10, -25, 3); fillC(c, COL.ink); } P(c); c.roundRect(-30, -4, 40, 8, 4); c.roundRect(-30, 12, 60, 8, 4); fillC(c, k); } },
+  browser: { col: "blue", d(c, k) { P(c); c.roundRect(-44, -34, 88, 68, 8); strokeC(c, k, 6); P(c); c.roundRect(-44, -34, 88, 18, [8, 8, 0, 0]); fillC(c, k); for (let i = 0; i < 3; i++) { P(c); circ(c, -34 + i * 10, -25, 3); fillC(c, ICON_COL.ink); } P(c); c.roundRect(-30, -4, 40, 8, 4); c.roundRect(-30, 12, 60, 8, 4); fillC(c, k); } },
   phone: { col: "violet", d(c, k) { P(c); c.roundRect(-24, -44, 48, 88, 10); strokeC(c, k, 7); P(c); c.roundRect(-8, 30, 16, 5, 2.5); fillC(c, k); } },
   laptop: { col: "blue", d(c, k) { P(c); c.roundRect(-34, -32, 68, 46, 5); strokeC(c, k, 7); P(c); c.moveTo(-46, 24); c.lineTo(46, 24); c.lineTo(40, 34); c.lineTo(-40, 34); c.closePath(); fillC(c, k); } },
   globe: { col: "teal", d(c, k) { P(c); circ(c, 0, 0, 40); strokeC(c, k, 6); P(c); c.ellipse(0, 0, 17, 40, 0, 0, Math.PI * 2); strokeC(c, k, 5); P(c); c.moveTo(-40, 0); c.lineTo(40, 0); c.moveTo(-34, -20); c.lineTo(34, -20); c.moveTo(-34, 20); c.lineTo(34, 20); strokeC(c, k, 4); } },
   firewall: { col: "red", d(c, k) { for (let r = 0; r < 4; r++) for (let i = 0; i < 3; i++) { const off = r % 2 ? 14 : 0; const x = -44 + off + i * 30; if (x > 20 + off) continue; P(c); c.roundRect(Math.max(-44, x), -40 + r * 21, Math.min(26, 44 - x), 17, 3); fillC(c, k); } } },
-  lock: { col: "yellow", d(c, k) { P(c); c.arc(0, -12, 20, Math.PI, 0); strokeC(c, k, 9); P(c); c.roundRect(-32, -12, 64, 50, 9); fillC(c, k); P(c); circ(c, 0, 8, 7); c.rect(-3, 8, 6, 16); fillC(c, COL.ink); } },
+  lock: { col: "yellow", d(c, k) { P(c); c.arc(0, -12, 20, Math.PI, 0); strokeC(c, k, 9); P(c); c.roundRect(-32, -12, 64, 50, 9); fillC(c, k); P(c); circ(c, 0, 8, 7); c.rect(-3, 8, 6, 16); fillC(c, ICON_COL.ink); } },
   key: { col: "yellow", d(c, k) { P(c); circ(c, -22, 0, 18); strokeC(c, k, 9); P(c); c.moveTo(-4, 0); c.lineTo(42, 0); c.moveTo(30, 0); c.lineTo(30, 14); c.moveTo(18, 0); c.lineTo(18, 11); strokeC(c, k, 9); } },
-  loadbalancer: { col: "orange", d(c, k) { P(c); c.moveTo(0, -26); c.lineTo(-32, 22); c.moveTo(0, -26); c.lineTo(0, 22); c.moveTo(0, -26); c.lineTo(32, 22); strokeC(c, k, 6); P(c); circ(c, 0, -30, 14); fillC(c, k); for (const x of [-32, 0, 32]) { P(c); c.roundRect(x - 11, 22, 22, 18, 4); fillC(c, COL.white); } } },
+  loadbalancer: { col: "orange", d(c, k) { P(c); c.moveTo(0, -26); c.lineTo(-32, 22); c.moveTo(0, -26); c.lineTo(0, 22); c.moveTo(0, -26); c.lineTo(32, 22); strokeC(c, k, 6); P(c); circ(c, 0, -30, 14); fillC(c, k); for (const x of [-32, 0, 32]) { P(c); c.roundRect(x - 11, 22, 22, 18, 4); fillC(c, ICON_COL.white); } } },
   cache: { col: "yellow", d(c, k) { P(c); c.moveTo(8, -44); c.lineTo(-26, 6); c.lineTo(-2, 6); c.lineTo(-10, 44); c.lineTo(26, -8); c.lineTo(2, -8); c.closePath(); fillC(c, k); } },
-  queue: { col: "violet", d(c, k) { for (let i = 0; i < 4; i++) { P(c); c.roundRect(-46 + i * 20, -16, 16, 32, 4); fillC(c, k); } P(c); c.moveTo(36, -12); c.lineTo(48, 0); c.lineTo(36, 12); strokeC(c, COL.orange, 6); } },
+  queue: { col: "violet", d(c, k) { for (let i = 0; i < 4; i++) { P(c); c.roundRect(-46 + i * 20, -16, 16, 32, 4); fillC(c, k); } P(c); c.moveTo(36, -12); c.lineTo(48, 0); c.lineTo(36, 12); strokeC(c, ICON_COL.orange, 6); } },
   api: { col: "teal", d(c, k) { c.fillStyle = k; c.font = `800 46px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("API", 0, 2); P(c); c.roundRect(-46, -30, 92, 60, 12); strokeC(c, k, 5); } },
   code: { col: "blue", d(c, k) { P(c); c.moveTo(-18, -24); c.lineTo(-40, 0); c.lineTo(-18, 24); c.moveTo(18, -24); c.lineTo(40, 0); c.lineTo(18, 24); c.moveTo(8, -32); c.lineTo(-8, 32); strokeC(c, k, 8); } },
-  gear: { col: "muted", d(c, k) { P(c); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const r = i % 2 ? 30 : 42; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); fillC(c, k); P(c); circ(c, 0, 0, 12); fillC(c, COL.ink); } },
-  robot: { col: "teal", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(0, -28); strokeC(c, k, 5); P(c); circ(c, 0, -44, 6); fillC(c, COL.orange); P(c); c.roundRect(-36, -28, 72, 56, 14); fillC(c, k); P(c); circ(c, -14, -4, 8); circ(c, 14, -4, 8); fillC(c, COL.ink); P(c); c.roundRect(-14, 12, 28, 6, 3); fillC(c, COL.ink); P(c); c.roundRect(-46, -10, 8, 22, 4); c.roundRect(38, -10, 8, 22, 4); fillC(c, k); } },
-  document: { col: "white", d(c, k) { P(c); c.moveTo(-30, -42); c.lineTo(14, -42); c.lineTo(32, -24); c.lineTo(32, 42); c.lineTo(-30, 42); c.closePath(); fillC(c, k); for (let i = 0; i < 4; i++) { P(c); c.roundRect(-20, -18 + i * 14, i === 3 ? 26 : 40, 6, 3); fillC(c, COL.ink); } } },
-  clock: { col: "orange", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(0, 0); c.lineTo(0, -26); c.moveTo(0, 0); c.lineTo(18, 10); strokeC(c, COL.ink, 7); } },
-  warning: { col: "yellow", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(44, 38); c.lineTo(-44, 38); c.closePath(); c.lineJoin = "round"; fillC(c, k); P(c); c.moveTo(0, -14); c.lineTo(0, 12); strokeC(c, COL.ink, 8); P(c); circ(c, 0, 26, 5); fillC(c, COL.ink); } },
-  check: { col: "green", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(-18, 0); c.lineTo(-4, 14); c.lineTo(20, -14); strokeC(c, COL.ink, 9); } },
-  cross: { col: "red", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(-15, -15); c.lineTo(15, 15); c.moveTo(15, -15); c.lineTo(-15, 15); strokeC(c, COL.ink, 9); } },
-  mail: { col: "blue", d(c, k) { P(c); c.roundRect(-42, -28, 84, 56, 7); fillC(c, k); P(c); c.moveTo(-38, -24); c.lineTo(0, 6); c.lineTo(38, -24); strokeC(c, COL.ink, 5); } },
-  package: { col: "orange", d(c, k) { P(c); c.roundRect(-38, -32, 76, 66, 6); fillC(c, k); P(c); c.rect(-8, -32, 16, 30); fillC(c, COL.white); } },
+  gear: { col: "muted", d(c, k) { P(c); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const r = i % 2 ? 30 : 42; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); fillC(c, k); P(c); circ(c, 0, 0, 12); fillC(c, ICON_COL.ink); } },
+  robot: { col: "teal", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(0, -28); strokeC(c, k, 5); P(c); circ(c, 0, -44, 6); fillC(c, ICON_COL.orange); P(c); c.roundRect(-36, -28, 72, 56, 14); fillC(c, k); P(c); circ(c, -14, -4, 8); circ(c, 14, -4, 8); fillC(c, ICON_COL.ink); P(c); c.roundRect(-14, 12, 28, 6, 3); fillC(c, ICON_COL.ink); P(c); c.roundRect(-46, -10, 8, 22, 4); c.roundRect(38, -10, 8, 22, 4); fillC(c, k); } },
+  document: { col: "white", d(c, k) { P(c); c.moveTo(-30, -42); c.lineTo(14, -42); c.lineTo(32, -24); c.lineTo(32, 42); c.lineTo(-30, 42); c.closePath(); fillC(c, k); for (let i = 0; i < 4; i++) { P(c); c.roundRect(-20, -18 + i * 14, i === 3 ? 26 : 40, 6, 3); fillC(c, ICON_COL.ink); } } },
+  clock: { col: "orange", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(0, 0); c.lineTo(0, -26); c.moveTo(0, 0); c.lineTo(18, 10); strokeC(c, ICON_COL.ink, 7); } },
+  warning: { col: "yellow", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(44, 38); c.lineTo(-44, 38); c.closePath(); c.lineJoin = "round"; fillC(c, k); P(c); c.moveTo(0, -14); c.lineTo(0, 12); strokeC(c, ICON_COL.ink, 8); P(c); circ(c, 0, 26, 5); fillC(c, ICON_COL.ink); } },
+  check: { col: "green", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(-18, 0); c.lineTo(-4, 14); c.lineTo(20, -14); strokeC(c, ICON_COL.ink, 9); } },
+  cross: { col: "red", d(c, k) { P(c); circ(c, 0, 0, 40); fillC(c, k); P(c); c.moveTo(-15, -15); c.lineTo(15, 15); c.moveTo(15, -15); c.lineTo(-15, 15); strokeC(c, ICON_COL.ink, 9); } },
+  mail: { col: "blue", d(c, k) { P(c); c.roundRect(-42, -28, 84, 56, 7); fillC(c, k); P(c); c.moveTo(-38, -24); c.lineTo(0, 6); c.lineTo(38, -24); strokeC(c, ICON_COL.ink, 5); } },
+  package: { col: "orange", d(c, k) { P(c); c.roundRect(-38, -32, 76, 66, 6); fillC(c, k); P(c); c.rect(-8, -32, 16, 30); fillC(c, ICON_COL.white); } },
   chart: { col: "teal", d(c, k) { [[-36, 10, 28], [-12, -8, 46], [12, -26, 64], [36, -40, 78]].forEach(([x, y, h]) => { P(c); c.roundRect(x - 9, y, 18, h - (y + h - 38) + 0, 4); fillC(c, k); }); } },
   bug: { col: "red", d(c, k) { P(c); for (const s of [-1, 1]) for (const y of [-10, 6, 22]) { c.moveTo(0, y); c.lineTo(s * 40, y - 8 + (y > 0 ? 12 : 0)); } strokeC(c, k, 5); P(c); c.ellipse(0, 6, 22, 30, 0, 0, Math.PI * 2); fillC(c, k); P(c); circ(c, 0, -28, 14); fillC(c, k); } },
-  shield: { col: "green", d(c, k) { P(c); c.moveTo(0, -44); c.lineTo(36, -30); c.quadraticCurveTo(36, 22, 0, 44); c.quadraticCurveTo(-36, 22, -36, -30); c.closePath(); fillC(c, k); P(c); c.moveTo(-14, 0); c.lineTo(-3, 12); c.lineTo(16, -10); strokeC(c, COL.ink, 7); } },
-  cpu: { col: "violet", d(c, k) { P(c); c.roundRect(-28, -28, 56, 56, 8); fillC(c, k); P(c); for (let i = -1; i <= 1; i++) { const v = i * 16; c.moveTo(v, -28); c.lineTo(v, -42); c.moveTo(v, 28); c.lineTo(v, 42); c.moveTo(-28, v); c.lineTo(-42, v); c.moveTo(28, v); c.lineTo(42, v); } strokeC(c, k, 6); P(c); c.roundRect(-12, -12, 24, 24, 4); fillC(c, COL.ink); } },
-  book: { col: "violet", d(c, k) { P(c); c.roundRect(-36, -40, 72, 80, 6); fillC(c, k); P(c); c.rect(-36, -40, 12, 80); fillC(c, COL.ink); c.globalAlpha *= .5; P(c); c.rect(-12, -22, 36, 6); c.rect(-12, -8, 28, 6); fillC(c, COL.ink); c.globalAlpha *= 2; } },
-  house: { col: "orange", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(44, -4); c.lineTo(34, -4); c.lineTo(34, 40); c.lineTo(-34, 40); c.lineTo(-34, -4); c.lineTo(-44, -4); c.closePath(); fillC(c, k); P(c); c.roundRect(-10, 12, 20, 28, 3); fillC(c, COL.ink); } },
-  truck: { col: "blue", d(c, k) { P(c); c.roundRect(-46, -26, 56, 44, 5); fillC(c, k); P(c); c.moveTo(14, -12); c.lineTo(34, -12); c.lineTo(46, 4); c.lineTo(46, 18); c.lineTo(14, 18); c.closePath(); fillC(c, k); P(c); circ(c, -28, 26, 10); circ(c, 30, 26, 10); fillC(c, COL.white); } },
-  money: { col: "green", d(c, k) { P(c); c.roundRect(-44, -26, 88, 52, 6); fillC(c, k); P(c); circ(c, 0, 0, 14); fillC(c, COL.ink); c.fillStyle = k; c.font = `800 20px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("$", 0, 1); } },
-  door: { col: "orange", d(c, k) { P(c); c.roundRect(-26, -44, 52, 88, 4); fillC(c, k); P(c); circ(c, 14, 4, 5); fillC(c, COL.ink); } },
+  shield: { col: "green", d(c, k) { P(c); c.moveTo(0, -44); c.lineTo(36, -30); c.quadraticCurveTo(36, 22, 0, 44); c.quadraticCurveTo(-36, 22, -36, -30); c.closePath(); fillC(c, k); P(c); c.moveTo(-14, 0); c.lineTo(-3, 12); c.lineTo(16, -10); strokeC(c, ICON_COL.ink, 7); } },
+  cpu: { col: "violet", d(c, k) { P(c); c.roundRect(-28, -28, 56, 56, 8); fillC(c, k); P(c); for (let i = -1; i <= 1; i++) { const v = i * 16; c.moveTo(v, -28); c.lineTo(v, -42); c.moveTo(v, 28); c.lineTo(v, 42); c.moveTo(-28, v); c.lineTo(-42, v); c.moveTo(28, v); c.lineTo(42, v); } strokeC(c, k, 6); P(c); c.roundRect(-12, -12, 24, 24, 4); fillC(c, ICON_COL.ink); } },
+  book: { col: "violet", d(c, k) { P(c); c.roundRect(-36, -40, 72, 80, 6); fillC(c, k); P(c); c.rect(-36, -40, 12, 80); fillC(c, ICON_COL.ink); c.globalAlpha *= .5; P(c); c.rect(-12, -22, 36, 6); c.rect(-12, -8, 28, 6); fillC(c, ICON_COL.ink); c.globalAlpha *= 2; } },
+  house: { col: "orange", d(c, k) { P(c); c.moveTo(0, -42); c.lineTo(44, -4); c.lineTo(34, -4); c.lineTo(34, 40); c.lineTo(-34, 40); c.lineTo(-34, -4); c.lineTo(-44, -4); c.closePath(); fillC(c, k); P(c); c.roundRect(-10, 12, 20, 28, 3); fillC(c, ICON_COL.ink); } },
+  truck: { col: "blue", d(c, k) { P(c); c.roundRect(-46, -26, 56, 44, 5); fillC(c, k); P(c); c.moveTo(14, -12); c.lineTo(34, -12); c.lineTo(46, 4); c.lineTo(46, 18); c.lineTo(14, 18); c.closePath(); fillC(c, k); P(c); circ(c, -28, 26, 10); circ(c, 30, 26, 10); fillC(c, ICON_COL.white); } },
+  money: { col: "green", d(c, k) { P(c); c.roundRect(-44, -26, 88, 52, 6); fillC(c, k); P(c); circ(c, 0, 0, 14); fillC(c, ICON_COL.ink); c.fillStyle = k; c.font = `800 20px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("$", 0, 1); } },
+  door: { col: "orange", d(c, k) { P(c); c.roundRect(-26, -44, 52, 88, 4); fillC(c, k); P(c); circ(c, 14, 4, 5); fillC(c, ICON_COL.ink); } },
   search: { col: "blue", d(c, k) { P(c); circ(c, -8, -8, 26); strokeC(c, k, 9); P(c); c.moveTo(12, 12); c.lineTo(38, 38); strokeC(c, k, 11); } },
 };
 const ICON_NAMES = Object.keys(ICONS);
@@ -2295,7 +2314,7 @@ function wrapTokens(c, tokens, maxW) {
   return { lines, sp };
 }
 function drawTokens(c, tokens, cx, y, maxW, lineH, opts = {}) {
-  const { base = COL.white, acc = COL.orange, reveal = 1, maxLines = 3, upper = false } = opts;
+  const { base = COL.white, acc = COL.orange, reveal = 1, maxLines = 3, upper = false, align = "center" } = opts;
   const toks = upper ? tokens.map(t => ({ ...t, w: t.w.toLocaleUpperCase("vi") })) : tokens;
   let { lines, sp } = wrapTokens(c, toks, maxW);
   // shrink if too many lines
@@ -2308,7 +2327,7 @@ function drawTokens(c, tokens, cx, y, maxW, lineH, opts = {}) {
   c.textBaseline = "middle"; c.textAlign = "left";
   const startY = y - ((lines.length - 1) * lineH) / 2;
   lines.forEach((ln, li) => {
-    let x = cx - ln.w / 2;
+    let x = align === "left" ? cx - maxW / 2 : cx - ln.w / 2;
     for (const t of ln.toks) {
       x += t.gap;
       const k = clamp(reveal * (total + 2) - idx, 0, 1); idx++;
@@ -2326,7 +2345,8 @@ function drawTokens(c, tokens, cx, y, maxW, lineH, opts = {}) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 const easeInOut = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-const easeBack = (t) => { t = clamp(t, 0, 1); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+// Spring from 0 to 1 (mass 0.8, damping 18, stiffness 180). Takes seconds since the start, not a 0..1 progress.
+const spring = (s) => { if (s <= 0) return 0; const w0 = 15, z = 0.75, wd = w0 * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w0 * s) * (Math.cos(wd * s) + (z * w0 / wd) * Math.sin(wd * s)); };
 
 /* ================= script normalisation ================= */
 function normIcon(n) {
@@ -2356,8 +2376,23 @@ function normScript(s) {
     series: s.series && s.series.id && +s.series.total > 1 ? { id: String(s.series.id).slice(0, 40), title: String(s.series.title || "").slice(0, 120), part: clamp(Math.round(+s.series.part) || 1, 1, 9), total: clamp(Math.round(+s.series.total) || 1, 1, 9) } : null,
     nextTeaser: String(s.nextTeaser || "").slice(0, 300),
     polished: !!s.polished,
+    artDetails: String(s.artDetails || "").slice(0, 1500), // details the AI-drawn pictures share (names, ids, amounts)
     reviewed: !!s.reviewed, reviewNotes: Array.isArray(s.reviewNotes) ? s.reviewNotes.slice(0, 12).map(x => String(x).slice(0, 200)) : [],
   };
+}
+// Optional cues tying the picture to the narration: when the voice reaches "at" (copied from the narration),
+// "focus" lights an actor, "link" draws an arrow, "lines" (counted from 1) lights lines of code.
+function normBeats(v, nActors, nLinks, nLines) {
+  const int = (x, lo, hi) => { if (x === null || x === undefined || x === "") return undefined; const k = Math.round(+x); return k >= lo && k <= hi ? k : undefined; };
+  return (Array.isArray(v) ? v : []).slice(0, 6).map(b => {
+    const out = { at: String((b && b.at) || "").trim().slice(0, 60) };
+    const focus = int(b && b.focus, 0, nActors - 1), link = int(b && b.link, 0, nLinks - 1);
+    const lines = (b && Array.isArray(b.lines) ? b.lines : []).map(x => int(x, 1, nLines)).filter(x => x !== undefined).slice(0, 4);
+    if (focus !== undefined) out.focus = focus;
+    if (link !== undefined) out.link = link;
+    if (lines.length) out.lines = lines;
+    return out;
+  }).filter(b => b.at && (b.focus !== undefined || b.link !== undefined || b.lines));
 }
 function normScene(sc) {
   sc = sc && typeof sc === "object" ? sc : {};
@@ -2383,9 +2418,10 @@ function normScene(sc) {
   const sim = SIMS[layout] ? normSim(layout, sc) : null;
   const simSteps = sim ? sim.steps : steps;
   const arrText = isSim(layout) ? [sc.narration, ...simSteps.map(x => x.say)].join(" ").length : 0;
+  const beats = isSim(layout) ? [] : normBeats(sc.beats, n, links.length, layout === "code" ? codeLines({ code }).length : 0);
   return {
     // never shorter than the time needed to read the subtitle (and the code, in a code scene)
-    duration: clamp(Math.round(Math.max(+sc.duration || 2.5, 1.2 + String(sc.subtitle || "").replace(/\*/g, "").length / 14, layout === "code" && code ? 2 + code.split("\n").length * 0.45 : 0, isSim(layout) ? 0.9 + arrText / 13 + simSteps.length * 0.3 : 0) * 10) / 10, 1.2, isSim(layout) ? 45 : 12),
+    duration: clamp(Math.round(Math.max(+sc.duration || 2.5, 1.2 + String(sc.subtitle || "").replace(/\*/g, "").length / 14, layout === "code" && code ? 2 + code.split("\n").length * 0.45 : 0, isSim(layout) ? 0.9 + arrText / 13 + simSteps.length * 0.3 : 0) * 10) / 10, 1.2, isSim(layout) ? 45 : layout === "free" ? 40 : 12),
     code, codeTitle: String(sc.codeTitle || "").slice(0, 40),
     layout, heading: String(sc.heading || "").slice(0, 90), subtitle: String(sc.subtitle || "").slice(0, 140),
     narration: String(sc.narration || "").slice(0, 600),
@@ -2393,6 +2429,9 @@ function normScene(sc) {
     actors, links, focus, mark,
     left: String(sc.left || "").slice(0, 24), right: String(sc.right || "").slice(0, 24),
     ...(sim ? sim : cells.length || steps.length ? { cells, steps } : {}),
+    ...(beats.length ? { beats } : {}),
+    ...(layout === "free" || (artLayout(layout) && String(sc.html || "").trim()) ? { html: String(sc.html || "").slice(0, 24000) } : {}),
+    ...(ACCENTS[sc.accent] ? { accent: sc.accent } : {}),
   };
 }
 const totalDur = (s) => s.scenes.reduce((a, b) => a + b.duration, 0);
@@ -2418,8 +2457,12 @@ function withOutro(s) {
 
 /* ================= scene layout geometry ================= */
 function positions(sc) {
-  const n = sc.actors.length; const L = sc.layout; const pts = [];
-  if (L === "hub") {
+  const n = sc.actors.length; const L = sc.layout; const pts = []; const v = sc._v || 0;
+  if (L === "hub" && v % 2 === 1) { // fan: the centre on top, the others on an arc below it
+    if (n) pts.push({ x: 540, y: 780, r: 118 });
+    const m = n - 1;
+    for (let i = 0; i < m; i++) { const a = m === 1 ? Math.PI / 2 : Math.PI * (0.88 - 0.76 * i / (m - 1)); pts.push({ x: 540 + Math.cos(a) * 370, y: 840 + Math.sin(a) * 390, r: m > 3 ? 70 : 84 }); }
+  } else if (L === "hub") {
     if (n) pts.push({ x: 540, y: 1010, r: 118 });
     const m = Math.max(1, n - 1); const off = m % 2 === 0 ? Math.PI / m : 0; // even counts sit on diagonals so no link crosses the centre label
     for (let i = 1; i < n; i++) { const a = -Math.PI / 2 + off + ((i - 1) / m) * Math.PI * 2; pts.push({ x: 540 + Math.cos(a) * 345, y: 1010 + Math.sin(a) * 300, r: 84, labelAbove: Math.sin(a) < -0.5 }); }
@@ -2430,60 +2473,189 @@ function positions(sc) {
     place(left, 290); place(right, 790);
   } else if (L === "stack") {
     const step = n > 4 ? 150 : 175; const y0 = 1030 - ((n - 1) * step) / 2;
-    for (let i = 0; i < n; i++) pts.push({ x: 540, y: y0 + i * step, r: 62, bar: true });
-  } else if (L === "title") {
-    const gap = 230; const x0 = 540 - ((n - 1) * gap) / 2;
-    for (let i = 0; i < n; i++) pts.push({ x: x0 + i * gap, y: 1270, r: 92 });
+    for (let i = 0; i < n; i++) pts.push({ x: 540 + (v % 2 === 1 ? (i % 2 ? 55 : -55) : 0), y: y0 + i * step, r: 62, bar: true });
+  } else if (L === "title") { // placed in frame coordinates: drawScene does not rescale a title scene
+    if (v % 2 === 1) { // one large icon on the right, the rest small beside it
+      for (let i = 0; i < n; i++) pts.push(i === 0 ? { x: 760, y: 1120, r: 150 } : { x: 195 + (i - 1) * Math.min(180, 360 / Math.max(1, n - 2)), y: 1180, r: n > 4 ? 50 : 66 });
+    } else {
+      const gap = Math.min(230, 700 / Math.max(1, n - 1)); const x0 = CX - ((n - 1) * gap) / 2;
+      for (let i = 0; i < n; i++) pts.push({ x: x0 + i * gap, y: 1140, r: Math.min(86, gap * 0.4) });
+    }
+  } else if (L === "flow" && (n === 2 || n === 3) && v % 3 === 1) { // a column, names beside the icons
+    const gap = n === 3 ? 320 : 380; const y0 = 1030 - ((n - 1) * gap) / 2;
+    for (let i = 0; i < n; i++) pts.push({ x: 330, y: y0 + i * gap, r: 90, labelRight: true });
+  } else if (L === "flow" && (n === 2 || n === 3) && v % 3 === 2) { // zigzag
+    const gap = n === 3 ? 260 : 330; const y0 = 1030 - ((n - 1) * gap) / 2;
+    for (let i = 0; i < n; i++) pts.push({ x: i % 2 ? 750 : 330, y: y0 + i * gap, r: 96 });
   } else { // flow, grid
     if (n <= 3) { const gap = n === 3 ? 350 : 440; const x0 = 540 - ((n - 1) * gap) / 2; for (let i = 0; i < n; i++) pts.push({ x: x0 + i * gap, y: 1020, r: n === 3 ? 100 : 115 }); }
     else if (n === 4) { [[300, 820], [780, 820], [300, 1230], [780, 1230]].forEach(([x, y]) => pts.push({ x, y, r: 98 })); }
     else { for (let i = 0; i < n; i++) { const row = Math.floor(i / 3), col = i % 3; pts.push({ x: 210 + col * 330, y: 840 + row * 400, r: 88 }); } }
   }
+  const enter = ["pop", "rise", "slide"][(sc._i || 0) % 3];
+  pts.forEach(p => { if (p) { p.enter = enter; p.card = v % 2 === 1 && !p.bar; } });
   return pts;
+}
+// The area a figure covers in its own coordinates. drawScene scales it to fit between the heading and the captions.
+function figureBox(sc, pts) {
+  if (sc.layout === "code") { const g = codeGeometry(sc); return { x0: 60, x1: 1020, y0: g.top, y1: g.top + g.h }; }
+  if (sc.layout === "array") {
+    const steps = sc.steps || []; const anyBox = steps.some(x => x.box); const vars = Math.min(anyBox ? 3 : 4, Math.max(0, ...steps.map(x => (x.vars || []).length)));
+    return { x0: 60, x1: 1020, y0: 665, y1: vars || anyBox ? 1150 + (anyBox ? BOX_H + 16 : 0) + (vars ? vars * 66 + 36 : 0) : 1090 };
+  }
+  if (SIMS[sc.layout]) return { x0: 70, x1: 1010, y0: 600, y1: 1505 };
+  const compare = sc.layout === "compare" || sc.layout === "before-after";
+  let x0 = compare ? 90 : Infinity, x1 = compare ? 990 : -Infinity, y0 = compare ? 590 : Infinity, y1 = -Infinity;
+  pts.forEach((p, i) => {
+    if (!p) return; const named = !!(sc.actors[i] && sc.actors[i].label);
+    // a column's arrow labels sit to the left of the line, so they need room too
+    const side = p.bar ? 396 : Math.max(p.r + 28, named && !p.labelRight ? 160 : 0, p.labelRight && sc.links.some(l => l.label) ? 270 : 0);
+    const below = p.bar ? p.r : p.r + (named && !p.labelAbove && !p.labelRight ? 120 : 28), above = p.bar ? p.r : p.r + (p.labelAbove ? 120 : 28);
+    x0 = Math.min(x0, p.x - side); x1 = Math.max(x1, p.x + (p.labelRight ? p.r + 440 : side)); y0 = Math.min(y0, p.y - above); y1 = Math.max(y1, p.y + below);
+  });
+  return x1 > x0 ? { x0, x1, y0, y1 } : { x0: 90, x1: 990, y0: 800, y1: 1250 };
 }
 function sceneTimes(sc) {
   const n = sc.actors.length;
-  const actorAt = (i) => 0.3 + i * 0.14;
-  const linkStart = 0.3 + n * 0.14 + 0.15;
-  const linkAt = (j) => linkStart + j * 0.42;
-  const linksEnd = linkStart + sc.links.length * 0.42;
-  const markAt = Math.max(linksEnd + 0.1, sc.duration * 0.45);
+  const actorAt = (i) => 0.06 + i * 0.1;
+  const entered = actorAt(Math.max(0, n - 1)) + 0.25;
+  const beats = sc._beats || null;
+  const linkAt = (j) => { const b = beats && beats.find(x => x.link === j); return b ? Math.max(entered, b.t) : entered + j * 0.42; };
+  const linksEnd = sc.links.reduce((m, _, j) => Math.max(m, linkAt(j) + 0.42), entered);
+  let markAt = beats ? Math.max(entered + 0.1, Math.min(beats[beats.length - 1].t + 0.35, sc.duration - 0.7)) : Math.max(linksEnd + 0.1, sc.duration * 0.45);
+  if (sc._hook) markAt = Math.min(markAt, HOOK_AT); // the opening scene gets a second event early
   return { actorAt, linkAt, linksEnd, markAt };
+}
+const HOOK_AT = 2.8;
+
+/* ================= timeline ================= */
+const spokenText = (x) => String(x || "").normalize("NFC").replace(/\*/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("vi");
+// When the narrator reaches each thing in a scene. cues: the scene's captions, in seconds from the scene start.
+// The script's own beats come first, then actor names heard in the narration, then the actors in turn.
+function sceneBeats(sc, cues) {
+  if (!cues.length || sc.layout === "outro" || isSim(sc.layout)) return null;
+  const parts = cues.map(q => ({ s: q.s, e: q.e, text: spokenText(q.t) }));
+  const joined = parts.map(p => p.text).join(" ");
+  const timeAt = (pos) => { let off = 0; for (const p of parts) { if (pos <= off + p.text.length) return p.s + (p.e - p.s) * Math.max(0, pos - off) / Math.max(1, p.text.length); off += p.text.length + 1; } return parts[parts.length - 1].e; };
+  let found = (sc.beats || []).map(b => ({ ...b, pos: joined.indexOf(spokenText(b.at)) })).filter(b => b.pos >= 0);
+  const n = sc.layout === "code" ? 0 : sc.actors.length;
+  if (!found.length && n >= 2) {
+    const taken = []; const inWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+    sc.actors.map((a, i) => ({ i, name: spokenText(a.label) })).filter(a => a.name.length > 1).sort((a, b) => b.name.length - a.name.length).forEach(({ i, name }) => {
+      for (let p = joined.indexOf(name); p >= 0; p = joined.indexOf(name, p + 1)) {
+        const end = p + name.length;
+        if (inWord(joined[p - 1]) || inWord(joined[end]) || taken.some(([x, y]) => p < y && end > x)) continue;
+        taken.push([p, end]); found.push({ focus: i, pos: p }); break;
+      }
+    });
+    if (found.length < Math.ceil(n / 2)) found = sc.actors.map((_, i) => ({ focus: i, pos: Math.floor(joined.length * i / n) }));
+  }
+  if (!found.length) return null;
+  const used = new Set(found.map(b => b.link).filter(x => x !== undefined));
+  const beats = [];
+  found.sort((a, b) => a.pos - b.pos).forEach(({ at, pos, ...b }) => {
+    const t = Math.round(timeAt(pos) * 100) / 100;
+    if (beats.length && t - beats[beats.length - 1].t < 0.6) return;
+    if (b.link === undefined && b.focus !== undefined) { // an arrow arrives when its target is named
+      const j = sc.links.findIndex((l, k) => !used.has(k) && l.to === b.focus);
+      if (j >= 0) { b.link = j; used.add(j); }
+    }
+    beats.push({ ...b, t });
+  });
+  return beats.length ? beats : null;
+}
+// Which actor is being talked about: w[i] is how strongly actor i is lit, dim how far the others have faded.
+function focusAt(sc, tl) {
+  const f = (sc._beats || []).filter(b => b.focus !== undefined);
+  let i = -1; while (i + 1 < f.length && f[i + 1].t <= tl) i++;
+  if (i < 0) return null;
+  const u = easeOut((tl - f[i].t) / 0.3), now = f[i].focus, before = i > 0 ? f[i - 1].focus : -1;
+  return { now, before, u, first: i === 0, w: sc.actors.map((_, k) => now === before ? +(k === now) : k === now ? u : k === before ? 1 - u : 0), dim: i === 0 ? u : 1 };
+}
+// A gentle camera: it pushes in over the whole scene and leans toward whatever is being talked about.
+function cameraAt(sc, pts, tl, mid) {
+  const run = clamp(tl / sc.duration, 0, 1); const f = focusAt(sc, tl);
+  if (!f) return { z: 1 + 0.04 * run, x: 0, y: 0 };
+  const lean = (k) => { const p = pts[k]; return p ? { x: clamp((mid.x - p.x) * 0.1, -10, 10), y: clamp((mid.y - p.y) * 0.1, -14, 14) } : { x: 0, y: 0 }; };
+  const a = lean(f.before), b = lean(f.now), u = easeInOut((tl - (sc._beats.filter(x => x.focus !== undefined && x.t <= tl).pop().t)) / 0.5);
+  return { z: 1 + 0.02 * run + 0.03 * (f.first ? u : 1), x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+}
+
+// Everything the renderer, the sound and the subtitle files need to agree on: scene lengths and captions.
+const SILENT_CPS = 15; // without a voice, narration is shown at this many characters per second at most
+function withTimeline(s, voices) {
+  const seen = {};
+  let scenes = s.scenes.map((sc, i) => {
+    const n = voices ? 0 : narrationText(sc).length; // a voiced script is already stretched to its audio
+    const duration = n && !isStepScene(sc) ? Math.max(sc.duration, Math.round((0.6 + n / SILENT_CPS) * 10) / 10) : sc.duration;
+    const _v = seen[sc.layout] = (seen[sc.layout] ?? -1) + 1; // how many scenes of this layout came before
+    return { ...sc, duration, _hook: i === 0, _i: i, _v };
+  });
+  const out = { ...s, scenes };
+  let acc = 0;
+  const spans = scenes.map(sc => { const r = { a: acc, b: acc + sc.duration, spoken: !!narrationText(sc) }; acc += sc.duration; return r; });
+  const within = (q, r) => q.s >= r.a - 0.02 && q.s < r.b;
+  const cues = chunkCues(buildCues(out, voices).filter(q => spans.some(r => r.spoken && within(q, r))));
+  out.scenes = scenes.map((sc, i) => {
+    const r = spans[i]; if (!r.spoken) return sc;
+    const local = cues.filter(q => within(q, r)).map(q => ({ t: q.t, s: q.s - r.a, e: q.e - r.a }));
+    const beats = sc.layout === "free" ? null : sceneBeats(sc, local);
+    const timed = beats ? { ...sc, _beats: beats } : sc;
+    return freeOn(sc) ? { ...timed, _capL: local } : timed; // a free-form picture times its own pieces from these
+  });
+  if (burnOn()) out._cues = cues;
+  return out;
 }
 
 /* ================= renderer ================= */
-function drawBg(c, t) {
-  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, COL.bg); g.addColorStop(1, COL.bg2);
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
-  c.strokeStyle = COL.grid; c.lineWidth = 2; c.beginPath();
-  const off = (t * 12) % 72;
-  for (let x = -72 + off; x < W + 72; x += 72) { c.moveTo(x, 0); c.lineTo(x, H); }
-  for (let y = -72 + off; y < H + 72; y += 72) { c.moveTo(0, y); c.lineTo(W, y); }
-  c.stroke();
-  const gx = 540 + Math.sin(t * 0.6) * 160, gy = 1000 + Math.cos(t * 0.45) * 120;
-  const rg = c.createRadialGradient(gx, gy, 0, gx, gy, 620); rg.addColorStop(0, "rgba(77,184,255,0.13)"); rg.addColorStop(1, "rgba(77,184,255,0)");
-  c.fillStyle = rg; c.fillRect(0, 0, W, H);
+const makeCanvas = (w, h) => typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h });
+// A soft round light, painted once per colour and stamped where needed (far cheaper than shadowBlur on every frame).
+const glowSprites = new Map();
+function glow(c, x, y, r, rgb, alpha = 1) {
+  let g = glowSprites.get(rgb);
+  if (!g) { g = makeCanvas(256, 256); const x2 = g.getContext("2d"); const rg = x2.createRadialGradient(128, 128, 0, 128, 128, 128); rg.addColorStop(0, `rgba(${rgb},1)`); rg.addColorStop(0.45, `rgba(${rgb},0.4)`); rg.addColorStop(1, `rgba(${rgb},0)`); x2.fillStyle = rg; x2.fillRect(0, 0, 256, 256); glowSprites.set(rgb, g); }
+  c.save(); c.globalAlpha *= alpha; c.drawImage(g, x - r, y - r, r * 2, r * 2); c.restore();
+}
+const DOT = 48;
+let bgBase = null, bgDots = null;
+function drawBg(c, t, lights = [["56,189,248", 1]]) {
+  if (!bgBase) {
+    bgBase = makeCanvas(W, H); let x = bgBase.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, COL.bg); g.addColorStop(1, COL.bg2); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const v = x.createRadialGradient(W / 2, H / 2, 500, W / 2, H / 2, 1250); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.5)"); x.fillStyle = v; x.fillRect(0, 0, W, H);
+    bgDots = makeCanvas(W + DOT * 2, H + DOT * 2); x = bgDots.getContext("2d"); x.fillStyle = "rgba(148,190,230,0.14)";
+    for (let px = DOT / 2; px < W + DOT * 2; px += DOT) for (let py = DOT / 2; py < H + DOT * 2; py += DOT) { x.beginPath(); x.arc(px, py, 2.2, 0, Math.PI * 2); x.fill(); }
+  }
+  c.drawImage(bgBase, 0, 0);
+  const off = (t * 12) % DOT; c.drawImage(bgDots, off - DOT, off - DOT);
+  const gx = 540 + Math.sin(t * 0.6) * 220, gy = 960 + Math.cos(t * 0.45) * 220;
+  lights.forEach(([rgb, a]) => glow(c, gx, gy, 700, rgb, 0.16 * a));
+}
+// A glass panel: near-opaque slate with a thin edge.
+function glassCard(c, x, y, w, h, edge = "rgba(56,189,248,0.32)", r = 20, lw = 2) {
+  c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = "rgba(15,23,42,0.92)"; c.fill(); c.lineWidth = lw; c.strokeStyle = edge; c.stroke();
 }
 function drawChrome(c, s, t, total) {
-  c.fillStyle = "rgba(255,255,255,0.08)"; c.fillRect(60, 64, W - 120, 8);
-  c.fillStyle = COL.orange; c.fillRect(60, 64, (W - 120) * clamp(t / total, 0, 1), 8);
+  const wide = SAFE.r - SAFE.l;
+  c.fillStyle = "rgba(255,255,255,0.1)"; c.fillRect(SAFE.l, 184, wide, 8);
+  c.fillStyle = COL.blue; c.fillRect(SAFE.l, 184, wide * clamp(t / total, 0, 1), 8);
   const right = logoState.corner === "right";
-  drawLogo(c, right ? W - 60 : 60, 96, right, t);
+  drawLogo(c, right ? SAFE.r : SAFE.l, 206, right, t);
   const cat = (s.category || "").toUpperCase(); c.font = `700 28px ${FONT}`; c.textBaseline = "middle";
-  const cw = c.measureText(cat).width + 40; const cx = right ? 60 : W - 60 - cw;
-  c.beginPath(); c.roundRect(cx, 137, cw, 48, 24);
-  c.strokeStyle = COL.orange; c.lineWidth = 3; c.stroke(); c.fillStyle = COL.orange; c.textAlign = "center"; c.fillText(cat, cx + cw / 2, 162);
+  const cw = c.measureText(cat).width + 40; const cx = right ? SAFE.l : SAFE.r - cw;
+  c.beginPath(); c.roundRect(cx, 214, cw, 46, 23);
+  c.strokeStyle = COL.blue; c.lineWidth = 3; c.stroke(); c.fillStyle = COL.blue; c.textAlign = "center"; c.fillText(cat, cx + cw / 2, 238);
   if (s.series && s.series.total > 1) { // "PHẦN 1/2" pill under the category
-    const lab = `PHẦN ${s.series.part}/${s.series.total}`; const pw = c.measureText(lab).width + 40; const px = right ? 60 : W - 60 - pw;
-    c.beginPath(); c.roundRect(px, 197, pw, 48, 24); c.fillStyle = COL.orange; c.fill();
-    c.fillStyle = COL.ink; c.fillText(lab, px + pw / 2, 222);
+    const lab = `PHẦN ${s.series.part}/${s.series.total}`; const pw = c.measureText(lab).width + 40; const px = right ? SAFE.l : SAFE.r - pw;
+    c.beginPath(); c.roundRect(px, 268, pw, 46, 23); c.fillStyle = COL.orange; c.fill();
+    c.fillStyle = COL.ink; c.fillText(lab, px + pw / 2, 292);
   }
 }
 /* Logo: the uploaded image when there is one, otherwise a drawn CodeLens mark (magnifier + </>). */
 const logoState = { corner: "left", img: null, assetId: "" };
 function drawLogo(c, x, y, alignRight, t) {
   const size = 132;
-  c.save();
+  c.save(); c.translate(x, y); c.scale(0.78, 0.78); c.translate(-x, -y);
   if (logoState.img) {
     const im = logoState.img; const ar = (im.width || 1) / (im.height || 1);
     const h = size, w = Math.min(size * ar, 420);
@@ -2493,7 +2665,7 @@ function drawLogo(c, x, y, alignRight, t) {
   }
   const cy = y + size / 2; const r = 46;
   const ox = alignRight ? x - 300 : x; const mx = ox + r + 8;
-  c.shadowColor = COL.cyan; c.shadowBlur = 22 + Math.sin(t * 3) * 6;
+  glow(c, mx, cy - 6, 92 + Math.sin(t * 3) * 8, "34,211,238", 0.45);
   c.strokeStyle = COL.cyan; c.lineWidth = 7; c.lineCap = "round";
   c.beginPath(); c.arc(mx, cy - 6, r, 0, Math.PI * 2); c.stroke();
   c.lineWidth = 12; c.beginPath(); c.moveTo(mx + r * 0.72, cy - 6 + r * 0.72); c.lineTo(mx + r * 1.25, cy - 6 + r * 1.25); c.stroke();
@@ -2501,9 +2673,9 @@ function drawLogo(c, x, y, alignRight, t) {
   c.moveTo(mx - 12, cy - 22); c.lineTo(mx - 28, cy - 6); c.lineTo(mx - 12, cy + 10);
   c.moveTo(mx + 12, cy - 22); c.lineTo(mx + 28, cy - 6); c.lineTo(mx + 12, cy + 10);
   c.moveTo(mx + 5, cy - 26); c.lineTo(mx - 5, cy + 14); c.stroke();
-  c.shadowBlur = 14; c.font = `800 44px ${FONT}`; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = COL.cyan;
+  c.font = `800 44px ${FONT}`; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = COL.cyan;
   c.fillText("CODELENS", mx + r + 26, cy - 14);
-  c.shadowBlur = 0; c.font = `600 19px ${FONT}`; c.fillStyle = "rgba(190,240,255,0.85)";
+  c.font = `600 19px ${FONT}`; c.fillStyle = "rgba(190,240,255,0.85)";
   c.fillText("DEV INSIDER · SYSTEM", mx + r + 28, cy + 22);
   c.restore();
 }
@@ -2516,25 +2688,33 @@ async function loadLogo(assetId, blob) {
   if (typeof renderLogoPanel === "function") renderLogoPanel();
   pv && pv.draw();
 }
-function drawActor(c, a, p, k, emph, t) {
-  if (k <= 0) return;
-  const s = easeBack(k); const icon = ICONS[a.icon] || ICONS.gear; const col = colorOf(icon.col);
-  c.save(); c.globalAlpha *= clamp(k * 1.6, 0, 1); c.translate(p.x, p.y);
+// emph: how strongly this actor is lit (0..1); dim: how far it is faded because another one is being talked about.
+function drawActor(c, a, p, age, emph, t, dim = 0, ac = ACCENTS.cyan) {
+  if (age <= 0) return;
+  const s = spring(age); const icon = ICONS[a.icon] || ICONS.gear; const col = colorOf(icon.col);
+  c.save(); c.globalAlpha *= clamp(age / 0.15, 0, 1) * (1 - 0.42 * dim); c.translate(p.x, p.y);
+  const lit = emph > 0.5;
   if (p.bar) {
-    c.scale(1, 1); c.translate((1 - easeOut(k)) * 80, 0);
-    c.beginPath(); c.roundRect(-380, -p.r, 760, p.r * 2, 22); c.fillStyle = COL.disk; c.fill();
-    c.lineWidth = emph ? 6 : 3; c.strokeStyle = emph ? COL.orange : "rgba(77,184,255,0.45)"; c.stroke();
+    c.translate((1 - s) * 80, 0); c.scale(1 + 0.04 * emph, 1 + 0.04 * emph);
+    if (emph > 0) glow(c, 0, 0, 330, ac.rgb, 0.22 * emph);
+    glassCard(c, -380, -p.r, 760, p.r * 2, lit ? ac.c : "rgba(56,189,248,0.4)", 22, lit ? 6 : 2.5);
+    c.fillStyle = ac.c; c.fillRect(-380, -p.r + 22, 8, p.r * 2 - 44);
     c.save(); c.translate(-290, 0); c.scale(0.9, 0.9); icon.d(c, col); c.restore();
     c.font = `700 44px ${FONT}`; c.fillStyle = COL.white; c.textAlign = "left"; c.textBaseline = "middle";
     c.fillText(a.label.toLocaleUpperCase("vi"), -210, 2, 560);
   } else {
-    c.scale(s, s);
-    if (emph) { const pr = p.r + 18 + Math.sin(t * 6) * 8; c.beginPath(); c.arc(0, 0, pr, 0, Math.PI * 2); c.strokeStyle = "rgba(255,138,31,0.55)"; c.lineWidth = 8; c.stroke(); }
-    c.beginPath(); c.arc(0, 0, p.r, 0, Math.PI * 2); c.fillStyle = COL.disk; c.fill();
-    c.lineWidth = 5; c.strokeStyle = emph ? COL.orange : "rgba(77,184,255,0.5)"; c.stroke();
+    if (p.enter === "rise") c.translate(0, (1 - s) * 80); else if (p.enter === "slide") c.translate((1 - s) * -100, 0);
+    const grow = (p.enter === "rise" || p.enter === "slide" ? 1 : s) * (1 + 0.08 * emph); c.scale(grow, grow);
+    if (emph > 0) glow(c, 0, 0, p.r * 2.3, ac.rgb, 0.42 * emph);
+    const shape = (r) => { c.beginPath(); if (p.card) c.roundRect(-r, -r, r * 2, r * 2, r * 0.32); else c.arc(0, 0, r, 0, Math.PI * 2); };
+    if (emph > 0) { c.save(); c.globalAlpha *= emph * 0.6; shape(p.r + 18 + Math.sin(t * 6) * 8); c.strokeStyle = ac.c; c.lineWidth = 8; c.stroke(); c.restore(); }
+    shape(p.r); c.fillStyle = COL.disk; c.fill();
+    c.lineWidth = lit ? 6 : 3; c.strokeStyle = lit ? ac.c : "rgba(56,189,248,0.5)"; c.stroke();
     const sc = (p.r * 1.12) / 100; c.save(); c.scale(sc, sc); icon.d(c, col); c.restore();
     if (a.label) {
-      c.font = `700 36px ${FONT}`; drawTokens(c, parseAccent(a.label), 0, p.labelAbove ? -(p.r + 50) : p.r + 52, 300, 42, { maxLines: 2, base: COL.white });
+      c.font = `700 36px ${FONT}`;
+      if (p.labelRight) drawTokens(c, parseAccent(a.label), p.r + 40 + 200, 0, 400, 46, { maxLines: 2, base: COL.white, acc: ac.c, align: "left" });
+      else drawTokens(c, parseAccent(a.label), 0, p.labelAbove ? -(p.r + 50) : p.r + 52, 300, 42, { maxLines: 2, base: COL.white, acc: ac.c });
     }
   }
   c.restore();
@@ -2544,10 +2724,10 @@ function edgePoint(from, to, pad) {
   if (from.bar) { const sy = Math.sign(dy) || 1; return { x: from.x + (Math.abs(dy) < 5 ? Math.sign(dx) * 390 : 0), y: from.y + (Math.abs(dy) < 5 ? 0 : sy * (from.r + 10)) }; }
   return { x: from.x + (dx / d) * (from.r + pad), y: from.y + (dy / d) * (from.r + pad) };
 }
-function drawLink(c, A, B, label, k, t, mode, paired) {
+function drawLink(c, A, B, label, k, t, mode, paired, ac = ACCENTS.cyan) {
   if (k <= 0) return;
   let a = edgePoint(A, B, 22), b = edgePoint(B, A, 22);
-  if (!A.bar && !B.bar && Math.abs(B.x - A.x) < Math.abs(B.y - A.y) * 0.3) {
+  if (!A.bar && !B.bar && !A.labelRight && Math.abs(B.x - A.x) < Math.abs(B.y - A.y) * 0.3) {
     // vertical link: skip past the actor label under the upper disk
     if (B.y > A.y) a = { x: a.x, y: A.y + A.r + 95 }; else b = { x: b.x, y: B.y + B.r + 95 };
   }
@@ -2560,15 +2740,15 @@ function drawLink(c, A, B, label, k, t, mode, paired) {
   c.save();
   const ang = Math.atan2(b.y - a.y, b.x - a.x);
   if (mode !== "label") {
-  c.strokeStyle = COL.orange; c.lineWidth = 9; c.lineCap = "round";
+  c.strokeStyle = ac.c; c.lineWidth = 9; c.lineCap = "round";
   c.setLineDash([22, 16]); c.lineDashOffset = -t * 60;
   c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
   if (k > 0.85) {
-    c.fillStyle = COL.orange; c.beginPath(); c.moveTo(ex, ey);
+    c.fillStyle = ac.c; c.beginPath(); c.moveTo(ex, ey);
     c.lineTo(ex - Math.cos(ang - 0.45) * 34, ey - Math.sin(ang - 0.45) * 34);
     c.lineTo(ex - Math.cos(ang + 0.45) * 34, ey - Math.sin(ang + 0.45) * 34); c.closePath(); c.fill();
     const q = (t * 0.9) % 1; const px = a.x + (b.x - a.x) * q, py = a.y + (b.y - a.y) * q;
-    c.shadowColor = COL.orange; c.shadowBlur = 24; c.fillStyle = "#FFD2A6"; c.beginPath(); c.arc(px, py, 11, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    glow(c, px, py, 38, ac.rgb, 0.9); c.fillStyle = COL.white; c.beginPath(); c.arc(px, py, 9, 0, Math.PI * 2); c.fill();
   }
   }
   if (mode !== "line" && label && k > 0.6) {
@@ -2579,32 +2759,33 @@ function drawLink(c, A, B, label, k, t, mode, paired) {
     let lx, ly;
     if (paired) { lx = mx + nx * 46; ly = my + ny * 46; }
     else if (horiz) { const sgn = ny < 0 ? -1 : 1; lx = mx - nx * 46 * sgn; ly = my - ny * 46 * sgn; }
-    else { lx = mx + 100; ly = my; }
+    else { lx = mx + (A.labelRight ? -120 : 100); ly = my; }
     // labels draw on top of the icons and shrink to fit short links
     const span = Math.hypot(b.x - a.x, b.y - a.y) + 90; let fs = 30; c.font = `700 ${fs}px ${FONT}`;
     while (fs > 20 && c.measureText(label).width + 28 > span) { fs -= 2; c.font = `700 ${fs}px ${FONT}`; }
     const tw = c.measureText(label).width + 28;
-    c.beginPath(); c.roundRect(lx - tw / 2, ly - 24, tw, 48, 24); c.fillStyle = COL.orange; c.fill();
-    c.fillStyle = COL.ink; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(label, lx, ly + 1);
+    c.beginPath(); c.roundRect(lx - tw / 2, ly - 24, tw, 48, 24); c.fillStyle = COL.disk; c.fill(); c.strokeStyle = ac.c; c.lineWidth = 3; c.stroke();
+    c.fillStyle = COL.white; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(label, lx, ly + 1);
   }
   c.restore();
 }
-function drawMark(c, p, type, k) {
-  if (k <= 0) return; const s = easeBack(k);
-  c.save(); c.translate(p.x + p.r * 0.72, p.y - p.r * 0.72); c.scale(s * 0.62, s * 0.62);
+function drawMark(c, p, type, age) {
+  if (age <= 0) return; const s = 1 + 0.9 * (1 - spring(age)); // stamps down onto the actor
+  c.save(); c.globalAlpha *= clamp(age / 0.1, 0, 1); c.translate(p.x + p.r * 0.72, p.y - p.r * 0.72); c.scale(s * 0.62, s * 0.62);
   ICONS[type].d(c, type === "check" ? COL.green : COL.red); c.restore();
 }
 function drawOutro(c, s, sc, tl, t) {
   const d = sc.duration;
   // big logo: the uploaded image, or the drawn CodeLens mark
-  const k = easeBack(tl / 0.6);
-  c.save(); c.translate(540, 650); c.scale(k, k);
+  const k = spring(tl);
+  for (let i = 0; i < 3; i++) { const q = (tl * 0.45 + i / 3) % 1; c.save(); c.globalAlpha *= (1 - q) * 0.35 * clamp(tl, 0, 1); c.strokeStyle = COL.green; c.lineWidth = 5; c.beginPath(); c.arc(CX, 600, 170 + q * 260, 0, Math.PI * 2); c.stroke(); c.restore(); }
+  c.save(); c.translate(CX, 600 + Math.sin(t * 1.8) * 12); c.scale(k * 0.82, k * 0.82);
   if (logoState.img) {
     const im = logoState.img; const h = 420, w = Math.min(860, h * ((im.width || 1) / (im.height || 1)));
     c.drawImage(im, -w / 2, -h / 2, w, h);
   } else {
     const r = 150;
-    c.shadowColor = COL.cyan; c.shadowBlur = 40 + Math.sin(t * 3) * 10;
+    glow(c, -20, -40, 330 + Math.sin(t * 3) * 20, "34,211,238", 0.4);
     c.strokeStyle = COL.cyan; c.lineCap = "round"; c.lineWidth = 16;
     c.beginPath(); c.arc(-20, -40, r, 0, Math.PI * 2); c.stroke();
     c.lineWidth = 30; c.beginPath(); c.moveTo(-20 + r * 0.72, -40 + r * 0.72); c.lineTo(-20 + r * 1.3, -40 + r * 1.3); c.stroke();
@@ -2612,18 +2793,18 @@ function drawOutro(c, s, sc, tl, t) {
     c.moveTo(-60, -95); c.lineTo(-110, -40); c.lineTo(-60, 15);
     c.moveTo(20, -95); c.lineTo(70, -40); c.lineTo(20, 15);
     c.moveTo(-5, -110); c.lineTo(-35, 30); c.stroke();
-    c.shadowBlur = 24; c.font = `800 96px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = COL.cyan;
+    c.font = `800 96px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = COL.cyan;
     c.fillText("CODELENS", -20, 230);
   }
   c.restore();
   // heading
   c.font = `800 72px ${FONT}`;
-  drawTokens(c, parseAccent(sc.heading), 540, 1100, 980, 84, { upper: true, base: COL.blue, reveal: easeOut((tl - 0.35) / 0.6), maxLines: 2 });
+  drawTokens(c, parseAccent(sc.heading), CX, 950, 860, 84, { upper: true, base: COL.white, acc: COL.green, reveal: easeOut((tl - 0.2) / 0.5), maxLines: 2 });
   // "follow" button that gets tapped
   const tapAt = Math.min(1.8, d * 0.45); const tapped = tl >= tapAt;
-  const bk = easeOut((tl - 0.6) / 0.4); const pulse = tapped ? 1 : 1 + Math.sin(t * 6) * 0.03;
+  const bk = easeOut((tl - 0.4) / 0.4); const pulse = 1 + Math.sin(t * 6) * 0.03;
   const press = tl > tapAt - 0.12 && tl < tapAt + 0.12 ? 0.94 : 1;
-  c.save(); c.globalAlpha *= bk; c.translate(540, 1320); c.scale(pulse * press, pulse * press);
+  c.save(); c.globalAlpha *= bk; c.translate(CX, 1150); c.scale(pulse * press, pulse * press);
   const label = tapped ? "ĐÃ THEO DÕI" : "THEO DÕI";
   c.font = `800 54px ${FONT}`; const bw = c.measureText(label).width + 190;
   c.beginPath(); c.roundRect(-bw / 2, -62, bw, 124, 62); c.fillStyle = tapped ? COL.blue : COL.orange; c.fill();
@@ -2638,10 +2819,10 @@ function drawOutro(c, s, sc, tl, t) {
   c.restore(); c.restore();
   // tap ripple and pointer
   const rk = (tl - tapAt) / 0.6;
-  if (rk > 0 && rk < 1) { c.save(); c.globalAlpha *= 1 - rk; c.strokeStyle = COL.white; c.lineWidth = 6; c.beginPath(); c.arc(640, 1340, 30 + rk * 140, 0, Math.PI * 2); c.stroke(); c.restore(); }
+  if (rk > 0 && rk < 1) { c.save(); c.globalAlpha *= 1 - rk; c.strokeStyle = COL.white; c.lineWidth = 6; c.beginPath(); c.arc(CX + 100, 1170, 30 + rk * 140, 0, Math.PI * 2); c.stroke(); c.restore(); }
   if (tl > tapAt - 0.7 && tl < tapAt + 0.9) {
     const pk = easeInOut((tl - (tapAt - 0.7)) / 0.6);
-    const px = 860 - (860 - 640) * pk, py = 1540 - (1540 - 1350) * pk;
+    const px = CX + 320 - 220 * pk, py = 1360 - 180 * pk;
     c.save(); c.translate(px, py); c.fillStyle = COL.white; c.strokeStyle = COL.ink; c.lineWidth = 4;
     c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 64); c.lineTo(16, 50); c.lineTo(28, 76); c.lineTo(40, 70); c.lineTo(28, 46); c.lineTo(48, 44); c.closePath(); c.fill(); c.stroke(); c.restore();
   }
@@ -2876,7 +3057,7 @@ function iconUrl(name) { // one of the app's flat icons, in the deep logo blue, 
   if (!iconUrlCache.has(name)) { const cv = document.createElement("canvas"); cv.width = cv.height = 220; const c = cv.getContext("2d"); c.translate(110, 110); c.scale(1.9, 1.9); ICONS[name].d(c, CAR.deep); iconUrlCache.set(name, cv.toDataURL("image/png")); }
   return iconUrlCache.get(name);
 }
-function cleanSlideHtml(html, shotUrls) {
+function cleanSlideDoc(html, shotUrls) {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
   doc.querySelectorAll("script,iframe,object,embed,link,meta,base,video,audio,source,form,input,textarea,select,button,foreignObject").forEach(n => n.remove());
   const safeCss = (t) => String(t).replace(/@import[^;]*;?/gi, "").replace(/url\(\s*(['"]?)(?!data:)[^)]*\)/gi, "none");
@@ -2896,6 +3077,10 @@ function cleanSlideHtml(html, shotUrls) {
       else if (!/^data:image\//.test(src)) n.remove();
     }
   });
+  return doc;
+}
+function cleanSlideHtml(html, shotUrls) {
+  const doc = cleanSlideDoc(html, shotUrls);
   const xs = new XMLSerializer(); return [...doc.body.childNodes].map(n => xs.serializeToString(n)).join("");
 }
 let logoUrlCache = { id: null, url: "" };
@@ -3349,33 +3534,51 @@ Mô tả hiện tại: ${slide.description}
 Chỉ trả về JSON: {"html": "HTML mới của ảnh", "description": "mô tả 1–2 câu, tối đa 220 ký tự"}`;
 }
 // A code window: lines type in one after another, then the "!!" lines light up and the rest dims.
+// The code window's size follows its longest line; in a monospace font a character is about 0.6 of the size.
+function codeGeometry(sc) {
+  const lines = codeLines(sc); const maxLen = Math.max(20, ...lines.map(l => l.text.length));
+  const size = clamp(Math.floor(872 / (maxLen * 0.61)), 24, 44), lh = Math.round(size * 1.6);
+  const h = 72 + lines.length * lh + 52;
+  return { lines, size, lh, h, top: Math.round(1050 - h / 2) };
+}
 function drawCode(c, sc, tl) {
-  const lines = codeLines(sc); if (!lines.length) return;
-  const maxLen = Math.max(20, ...lines.map(l => l.text.length));
-  c.font = `500 100px ${MONO}`; const adv = c.measureText("M").width / 100 || 0.6;
-  const size = clamp(Math.floor(872 / (maxLen * adv)), 24, 44), lh = Math.round(size * 1.6);
-  const x = 60, w = 960, barH = 72, h = barH + lines.length * lh + 52, top = Math.round(1050 - h / 2);
-  const k = easeOut((tl - 0.15) / 0.4); if (k <= 0) return;
-  c.save(); c.globalAlpha *= k; c.translate(0, (1 - k) * 40);
-  c.beginPath(); c.roundRect(x, top, w, h, 26); c.fillStyle = "#081022"; c.fill();
-  c.strokeStyle = "rgba(77,184,255,0.38)"; c.lineWidth = 3; c.stroke();
+  const { lines, size, lh, h, top } = codeGeometry(sc); if (!lines.length) return;
+  const x = 60, w = 960, barH = 72;
+  const k = clamp(tl / 0.2, 0, 1); if (k <= 0) return;
+  c.save(); c.globalAlpha *= k; c.translate(0, (1 - spring(tl)) * 50);
+  glassCard(c, x, top, w, h, "rgba(56,189,248,0.38)", 26, 3);
   c.beginPath(); c.roundRect(x, top, w, barH, [26, 26, 0, 0]); c.fillStyle = "rgba(255,255,255,0.06)"; c.fill();
   ["#FF5F57", "#FEBC2E", "#28C840"].forEach((col, i) => { c.beginPath(); c.arc(x + 46 + i * 36, top + barH / 2, 11, 0, Math.PI * 2); c.fillStyle = col; c.fill(); });
   if (sc.codeTitle) { c.font = `600 30px ${MONO}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "rgba(230,237,247,0.78)"; c.fillText(sc.codeTitle, x + w / 2, top + barH / 2 + 1, w - 300); }
-  const at = (i) => 0.45 + i * 0.22, typed = at(lines.length) + 0.35, anyHi = lines.some(l => l.hi);
-  const kh = anyHi ? easeOut((tl - typed) / 0.4) : 0;
+  const at = (i) => 0.25 + i * 0.22, typed = at(lines.length) + 0.35;
+  // Which lines are lit: the beat being narrated, then the "!!" lines once the last beat has had its say.
+  const marked = lines.map((l, i) => l.hi ? i : -1).filter(i => i >= 0);
+  let lit = marked, since = typed;
+  const spoken = (sc._beats || []).filter(b => b.lines);
+  if (spoken.length) {
+    let i = -1; while (i + 1 < spoken.length && spoken[i + 1].t <= tl) i++;
+    if (i < 0) lit = [];
+    else {
+      const b = spoken[i], settle = b.t + (sc.duration - b.t) * 0.6;
+      if (i === spoken.length - 1 && marked.length && tl >= settle) since = settle; else { lit = b.lines.map(x => x - 1); since = b.t; }
+    }
+  }
+  const anyLit = lit.length > 0;
+  const kh = anyLit ? easeOut((tl - since) / 0.4) : 0;
   c.font = `500 ${size}px ${MONO}`; c.textAlign = "left"; c.textBaseline = "middle";
   lines.forEach((l, i) => {
     const y = top + barH + 26 + i * lh + lh / 2;
-    if (l.hi && kh > 0) {
+    const on = lit.includes(i);
+    if (on && kh > 0) {
       c.fillStyle = `rgba(255,138,31,${0.18 * kh})`; c.fillRect(x + 3, y - lh / 2, w - 6, lh);
       c.fillStyle = COL.orange; c.globalAlpha = k * kh; c.fillRect(x + 3, y - lh / 2, 9, lh); c.globalAlpha = k;
     }
     const shown = l.text.slice(0, Math.floor(clamp((tl - at(i)) / 0.35, 0, 1) * l.text.length)); if (!shown) return;
     const cm = shown.search(/(^|\s)(\/\/|#|--)(\s|$)/); const codePart = cm >= 0 ? shown.slice(0, cm) : shown, comment = cm >= 0 ? shown.slice(cm) : "";
-    let cx = x + 44; c.globalAlpha = k * (anyHi && !l.hi ? 1 - 0.5 * kh : 1);
+    let cx = x + 44; c.globalAlpha = k * (anyLit && !on ? 1 - 0.5 * kh : 1);
     codePart.split(/("[^"]*"|'[^']*'|`[^`]*`)/).forEach((seg, j) => { if (!seg) return; c.fillStyle = j % 2 ? "#7EE0A1" : COL.white; c.fillText(seg, cx, y); cx += c.measureText(seg).width; });
-    if (comment) { c.fillStyle = "#7C8BA5"; c.fillText(comment, cx, y); }
+    if (comment) { c.fillStyle = "#7C8BA5"; c.fillText(comment, cx, y); cx += c.measureText(comment).width; }
+    if (i === lines.length - 1 && Math.floor(tl * 2) % 2 === 0) { c.fillStyle = COL.orange; c.fillRect(cx + 4, y - size * 0.55, 4, size * 1.1); }
     c.globalAlpha = k;
   });
   c.restore();
@@ -3398,7 +3601,7 @@ function drawArray(c, sc, tl) {
   const gap = 12, cw = Math.min(112, Math.floor((960 - gap * (n - 1)) / n)), ch = cw;
   const x0 = 540 - (n * cw + (n - 1) * gap) / 2, y = 760;
   const cx = (i) => x0 + i * (cw + gap) + cw / 2;
-  const appear = easeOut((tl - 0.1) / 0.4); if (appear <= 0) return;
+  const appear = easeOut(tl / 0.3); if (appear <= 0) return;
   c.save(); c.globalAlpha *= appear;
   if (steps.length > 1) { c.font = `700 30px ${FONT}`; c.fillStyle = COL.orange; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(`BƯỚC ${k + 1}/${steps.length}`, 540, y - 70); }
   // window: edges slide from the previous step's window to this one
@@ -3407,7 +3610,7 @@ function drawArray(c, sc, tl) {
   if (wb) {
     const L = wa ? wa[0] + (wb[0] - wa[0]) * u : wb[0], R = wa ? wa[1] + (wb[1] - wa[1]) * u : wb[1];
     c.save(); if (!wa) c.globalAlpha *= u;
-    c.beginPath(); c.roundRect(L, y - 14, R - L, ch + 28, 22); c.fillStyle = "rgba(77,184,255,0.16)"; c.fill();
+    c.beginPath(); c.roundRect(L, y - 14, R - L, ch + 28, 22); c.fillStyle = "rgba(56,189,248,0.16)"; c.fill();
     c.strokeStyle = COL.blue; c.lineWidth = 5; c.stroke(); c.restore();
   }
   const mono = (sz, w = 600) => `${w} ${sz}px ${MONO}`;
@@ -3416,7 +3619,7 @@ function drawArray(c, sc, tl) {
     c.save(); if (dim) c.globalAlpha *= 0.32 + 0.68 * (1 - u) * (pr.dim.includes(i) ? 0 : 1);
     c.beginPath(); c.roundRect(x, y, cw, ch, 16); c.fillStyle = COL.disk; c.fill();
     if (hi) { c.save(); c.globalAlpha *= u; c.fillStyle = COL.orange; c.fill(); c.restore(); }
-    c.strokeStyle = hi ? COL.orange : "rgba(77,184,255,0.45)"; c.lineWidth = 3; c.stroke();
+    c.strokeStyle = hi ? COL.orange : "rgba(56,189,248,0.45)"; c.lineWidth = 3; c.stroke();
     c.font = mono(Math.round(ch * 0.46), 700); c.textAlign = "center"; c.textBaseline = "middle";
     c.fillStyle = hi && u > 0.5 ? COL.ink : COL.white; c.fillText(cells[i], x + cw / 2, y + ch / 2 + 2, cw - 10);
     c.font = mono(24, 500); c.fillStyle = COL.muted; c.fillText(String(i), x + cw / 2, y + ch + 34);
@@ -3446,7 +3649,7 @@ function drawVars(c, vars, prevVars, k, top) {
   if (!vars || !vars.length) return;
   const mono = (sz, w = 600) => `${w} ${sz}px ${MONO}`;
   const rowH = 66, h = vars.length * rowH + 36;
-  c.beginPath(); c.roundRect(100, top, 880, h, 22); c.fillStyle = "rgba(8,16,34,0.88)"; c.fill(); c.strokeStyle = "rgba(77,184,255,0.3)"; c.lineWidth = 3; c.stroke();
+  glassCard(c, 100, top, 880, h, "rgba(56,189,248,0.3)", 22, 3);
   const prev = Object.fromEntries(prevVars || []);
   vars.forEach(([nm, v], j) => {
     const yy = top + 18 + rowH * j + rowH / 2; let fs = 38; c.font = mono(fs);
@@ -3462,7 +3665,7 @@ const BOX_H = 128;
 function drawBox(c, box, prevBox, u, top) {
   const x0 = 100, w = 880, labelW = 178, n = box.items.length;
   c.save();
-  c.beginPath(); c.roundRect(x0, top, w, BOX_H, 22); c.fillStyle = "rgba(8,16,34,0.88)"; c.fill(); c.strokeStyle = "rgba(155,123,255,0.45)"; c.lineWidth = 3; c.stroke();
+  glassCard(c, x0, top, w, BOX_H, "rgba(167,139,250,0.45)", 22, 3);
   c.textBaseline = "middle"; c.textAlign = "left";
   let fs = 32; c.font = `700 ${fs}px ${MONO}`; while (fs > 22 && c.measureText(box.name).width > labelW - 44) { fs -= 2; c.font = `700 ${fs}px ${MONO}`; }
   c.fillStyle = COL.violet; c.fillText(box.name, x0 + 28, top + 50);
@@ -3476,7 +3679,7 @@ function drawBox(c, box, prevBox, u, top) {
     const x = ax + i * (cw + gap); const fresh = !prev || prev[i] !== it;
     c.beginPath(); c.roundRect(x, cy, cw, ch, 14); c.fillStyle = COL.disk; c.fill();
     if (fresh && prevBox) { c.save(); c.globalAlpha *= u; c.fillStyle = COL.orange; c.fill(); c.restore(); }
-    c.strokeStyle = i === edge ? COL.violet : "rgba(77,184,255,0.45)"; c.lineWidth = i === edge ? 5 : 3; c.stroke();
+    c.strokeStyle = i === edge ? COL.violet : "rgba(56,189,248,0.45)"; c.lineWidth = i === edge ? 5 : 3; c.stroke();
     c.font = `700 34px ${MONO}`; c.textAlign = "center"; c.fillStyle = fresh && prevBox && u > 0.5 ? COL.ink : COL.white; c.fillText(it, x + cw / 2, cy + ch / 2 + 2, cw - 14);
   });
   if (edge >= 0) {
@@ -3499,7 +3702,7 @@ function drawSim(c, sc, tl) {
   const T = stepStarts(sc); let k = 0; while (k + 1 < T.length && tl >= T[k + 1]) k++;
   const st = steps[k] || { say: "", vars: [] }; const pr = steps[k - 1] || st;
   const u = k > 0 ? easeInOut((tl - T[k]) / 0.4) : 1;
-  const appear = easeOut((tl - 0.1) / 0.4); if (appear <= 0) return;
+  const appear = easeOut(tl / 0.3); if (appear <= 0) return;
   const L = simLayout(sc);
   c.save(); c.globalAlpha *= appear;
   if (steps.length > 1) { c.font = `700 30px ${FONT}`; c.fillStyle = COL.orange; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(`BƯỚC ${k + 1}/${steps.length}`, 540, 625); }
@@ -3509,98 +3712,460 @@ function drawSim(c, sc, tl) {
   drawVars(c, (st.vars || []).slice(0, L.maxVars), pr.vars, k, top);
   c.restore();
 }
+/* ================= free-form scenes =================
+   The picture of a "free" scene is HTML and SVG written for the topic, not one of the fixed layouts. It carries no
+   code, only tags that say what happens when:
+     data-at="words copied from the narration"   the element appears when the voice reaches those words
+                                                  ("+0.4" = that many seconds after the tagged element before it)
+     data-fx="pop|rise|left|right|fade|type|stamp|fly"   how it appears. Add "zoom" to move the camera in on it,
+                                                  "wide" to pull the camera back, "shake" to shake it
+     data-from="name"                             with fx "fly": the element travels in from the element of that name
+     data-hi="words"                              the element is ringed when the voice reaches those words
+     data-id="name"                               a name for arrows and "fly" to point at
+     <i data-link="a b" data-at="…" data-label="…" data-color="green" data-dash></i>   an arrow from a to b
+   The HTML goes through the image set's cleaner (no scripts, no outside resources). It is drawn once per tagged
+   element, each on its own sprite, and the sprites are animated on the canvas, so no AI-written code ever runs. */
+const FREE = { x: SAFE.l, y: 512, w: SAFE.r - SAFE.l, h: 786, m: 36, ss: 1.5, max: 18 };
+const FREE_FX = ["pop", "rise", "left", "right", "fade", "type", "stamp", "fly"];
+const FREE_COLORS = { cyan: ACCENTS.cyan, amber: ACCENTS.amber, green: ACCENTS.emerald, violet: ACCENTS.violet, red: { c: "#F43F5E", rgb: "244,63,94" } };
+const FREE_CSS = `
+.fs-root{position:absolute;left:${FREE.m}px;top:${FREE.m}px;width:${FREE.w}px;height:${FREE.h}px;font-family:"Be Vietnam Pro","Segoe UI",sans-serif;font-size:28px;line-height:1.3;font-weight:500;color:#E6EEF8;
+--panel:#0F172A;--panel2:#16233B;--line:rgba(148,190,230,.26);--ink:#0B1120;--text:#E6EEF8;--muted:#94A3B8;--cyan:#38BDF8;--amber:#F59E0B;--green:#10B981;--red:#F43F5E;--violet:#A78BFA;
+--mono:ui-monospace,"Cascadia Mono",Consolas,"Liberation Mono",monospace}
+.fs-root *{box-sizing:border-box}
+.fs-fit{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;transform-origin:0 0}
+.fs-root [data-link]{display:none}
+.fs-root .card{background:var(--panel);border:2px solid var(--line);border-radius:22px}
+.fs-root .mono{font-family:var(--mono)}
+.fs-root .muted{color:var(--muted)}
+.fs-root .pill{display:inline-block;padding:4px 16px;border-radius:999px;font-weight:700;font-size:22px}
+`;
+// The tags of a scene's HTML, read once: every tagged element gets a number (data-p), arrows leave the picture.
+const freeParsed = new Map();
+function freeParse(html) {
+  html = String(html || ""); let P = freeParsed.get(html); if (P) return P;
+  P = { xhtml: "", html: "", ev: [], his: [], n: 0 };
+  try {
+    const doc = cleanSlideDoc(html, []);
+    doc.body.querySelectorAll("[data-p],[data-h]").forEach(n => { n.removeAttribute("data-p"); n.removeAttribute("data-h"); });
+    doc.body.querySelectorAll("[data-link],[data-at],[data-fx]").forEach(n => {
+      const at = (n.getAttribute("data-at") || "").trim().slice(0, 80), delay = clamp(+n.getAttribute("data-delay") || 0, 0, 6);
+      if (n.hasAttribute("data-link")) {
+        const [a, b] = n.getAttribute("data-link").trim().split(/[\s,>]+/).filter(Boolean);
+        if (a && b && P.ev.length < 40) P.ev.push({ link: true, a, b, at, delay, label: (n.getAttribute("data-label") || "").slice(0, 28), color: (n.getAttribute("data-color") || "").toLowerCase(), dash: n.hasAttribute("data-dash") });
+        return;
+      }
+      if (P.n >= FREE.max) return; // tagged elements beyond this are simply in the picture from the start
+      const fx = (n.getAttribute("data-fx") || "").toLowerCase().split(/[\s,]+/);
+      const up = n.parentElement && n.parentElement.closest("[data-p]");
+      n.setAttribute("data-p", String(P.n));
+      P.ev.push({ p: P.n++, at, delay, fx: FREE_FX.find(f => fx.includes(f)) || "pop", zoom: fx.includes("zoom"), wide: fx.includes("wide"), shake: fx.includes("shake"), from: (n.getAttribute("data-from") || "").trim(), up: up ? +up.getAttribute("data-p") : -1 });
+    });
+    doc.body.querySelectorAll("[data-link]").forEach(n => n.remove());
+    doc.body.querySelectorAll("[data-hi]").forEach(n => { if (P.his.length < 12) { n.setAttribute("data-h", String(P.his.length)); P.his.push({ at: n.getAttribute("data-hi").trim().slice(0, 80) }); } });
+    const xs = new XMLSerializer(); P.xhtml = [...doc.body.childNodes].map(n => xs.serializeToString(n)).join(""); P.html = doc.body.innerHTML;
+  } catch (e) { P.bad = true; }
+  if (freeParsed.size > 40) freeParsed.clear(); freeParsed.set(html, P); return P;
+}
+// When each tagged element and arrow of a scene starts, in seconds from the scene start. sc._capL holds the scene's
+// captions with their times (set by withTimeline). Words that are not heard put the element 0.45 s after the one before.
+const freeTl = new WeakMap();
+function freeTimeline(sc) {
+  let T = freeTl.get(sc); if (T) return T;
+  const P = freeParse(sc.html);
+  const parts = (sc._capL || []).map(q => ({ s: q.s, e: q.e, text: spokenText(q.t) })); const joined = parts.map(x => x.text).join(" ");
+  const timeAt = (pos) => { let off = 0; for (const x of parts) { if (pos <= off + x.text.length) return x.s + (x.e - x.s) * Math.max(0, pos - off) / Math.max(1, x.text.length); off += x.text.length + 1; } return parts[parts.length - 1].e; };
+  const heard = (words) => { const w = spokenText(words); const i = w && parts.length ? joined.indexOf(w) : -1; return i < 0 ? null : timeAt(i); };
+  const last = Math.max(0.3, sc.duration - 0.9); let prev = -0.2;
+  const ev = P.ev.map(e => {
+    const rel = /^\+\s*(\d+(?:\.\d+)?)$/.exec(e.at); const hit = rel ? null : heard(e.at);
+    let t = rel ? prev + +rel[1] : hit !== null ? Math.max(0.1, hit - 0.12) : prev + 0.45;
+    t = Math.round(clamp(t + e.delay, 0.05, last) * 100) / 100; prev = t; return { ...e, t };
+  });
+  ev.forEach(e => { if (!e.link && e.up >= 0) { const u = ev.find(x => x.p === e.up); if (u && e.t < u.t + 0.2) e.t = u.t + 0.2; } }); // never before the element it sits in
+  const his = P.his.map((h, j) => ({ j, t: heard(h.at) })).filter(h => h.t !== null);
+  // fresh: the narration still has the words the picture was timed to (it may have been rewritten since)
+  const timed = P.ev.filter(e => e.at && !/^\+/.test(e.at)), hits = timed.filter(e => heard(e.at) !== null).length;
+  T = { ev, his, cam: null, fresh: !parts.length || !timed.length || hits / timed.length >= 0.6 }; freeTl.set(sc, T); return T;
+}
+// The sprites of a scene's HTML: the untagged part as one picture, and each tagged element on its own.
+// Built once per HTML, one after another, because each sprite is a full SVG decode.
+const freeArts = new Map(); let freeHost = null, freeQueue = Promise.resolve(), freeSeq = 0;
+function freeArt(html) {
+  html = String(html || ""); let a = freeArts.get(html);
+  if (!a) {
+    a = { ready: false, failed: false, ok: false, problems: [], seq: ++freeSeq };
+    a.promise = freeQueue = freeQueue.then(() => {
+      // typing in the HTML box asks for a picture per keystroke: one that newer ones have overtaken is not built
+      if (!a.need && freeSeq - a.seq >= 3) { a.dropped = true; if (freeArts.get(html) === a) freeArts.delete(html); return; }
+      return buildFreeArt(html, a);
+    }).then(() => { a.ready = !a.dropped; }, (e) => { a.failed = true; a.problems = ["HTML của hình không dựng được"]; console.error("free scene", e); });
+    if (freeArts.size > 30) freeArts.clear(); freeArts.set(html, a);
+  }
+  return a;
+}
+// The same, for a caller that needs the picture itself (a render, a check), not just a preview of it.
+async function freeArtNow(html) {
+  for (;;) { const a = freeArt(html); a.need = true; await a.promise; if (!a.dropped) return a; }
+}
+// Whether the scene is drawn from its own picture. A scene that also has a template falls back to it when the
+// picture cannot be built, does not fit its frame, or was timed to words the narration no longer has.
+function freeUse(sc) {
+  if (!freeOn(sc)) return false; if (sc.layout === "free") return true;
+  const a = freeArt(sc.html); if (a.failed || (a.ready && !a.ok)) return false;
+  return freeTimeline(sc).fresh;
+}
+// Builds every picture a script needs before it is rendered. Returns the numbers of the scenes that fell back.
+async function prepareFree(s) {
+  const back = [];
+  for (let i = 0; i < s.scenes.length; i++) {
+    const sc = s.scenes[i]; if (!freeOn(sc) || !String(sc.html || "").trim()) continue;
+    await freeArtNow(sc.html);
+    if (!freeUse(sc)) back.push(i + 1);
+  }
+  return back;
+}
+async function buildFreeArt(html, a) {
+  const P = freeParse(html); const SW = FREE.w + 2 * FREE.m, SH = FREE.h + 2 * FREE.m, SS = FREE.ss;
+  await ensureFonts(); const fontCss = await slideFontCss(); await slideFontsWarm(fontCss);
+  try { await Promise.all([400, 500, 600, 700, 800].map(w => document.fonts.load(`${w} 28px "Be Vietnam Pro"`, "Ăâêôơư Hg"))); } catch (e) {}
+  if (!freeHost) { freeHost = document.createElement("div"); freeHost.style.cssText = `position:fixed;left:-20000px;top:0;width:${SW}px;height:${SH}px;visibility:hidden;pointer-events:none`; document.body.appendChild(freeHost); freeHost.attachShadow({ mode: "open" }); }
+  const root = freeHost.shadowRoot;
+  const shell = (inner, k, vis = "") => `<style>${FREE_CSS}${vis}</style><div class="fs-root"><div class="fs-fit"${k < 1 ? ` style="width:${FREE.w / k}px;height:${FREE.h / k}px;transform:scale(${k})"` : ""}>${inner}</div></div>`;
+  // lay the picture out in a hidden copy: shrink it until it fits the stage, then note where every tagged element is
+  root.innerHTML = shell(P.html, 1); void root.querySelector(".fs-fit").scrollHeight;
+  try { await document.fonts.ready; } catch (e) {}
+  let k = 1;
+  for (const kk of [1, 0.93, 0.86, 0.8, 0.74, 0.68, 0.62]) {
+    k = kk; root.innerHTML = shell(P.html, k); const f = root.querySelector(".fs-fit");
+    if (f.scrollHeight <= f.clientHeight + 2 && f.scrollWidth <= f.clientWidth + 2) break;
+  }
+  const o = root.querySelector(".fs-root").getBoundingClientRect();
+  const rect = (n) => { const b = n.getBoundingClientRect(); return { x: b.left - o.left, y: b.top - o.top, w: b.width, h: b.height, r: (parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0) * k }; };
+  const rects = [], ids = {}, his = [];
+  root.querySelectorAll("[data-p]").forEach(n => { rects[+n.getAttribute("data-p")] = rect(n); });
+  root.querySelectorAll("[data-id]").forEach(n => { ids[n.getAttribute("data-id")] = rect(n); });
+  root.querySelectorAll("[data-h]").forEach(n => { his[+n.getAttribute("data-h")] = rect(n); });
+  // Fit checks. A picture that fails one is not used: its scene is drawn from its template instead.
+  const fitEl = root.querySelector(".fs-fit"); const over = fitEl.scrollHeight > fitEl.clientHeight + 2 || fitEl.scrollWidth > fitEl.clientWidth + 2;
+  let minFs = 99, top = Infinity, bottom = -Infinity, seen = 0;
+  for (const n of fitEl.querySelectorAll("*")) {
+    if (++seen > 600 || n.namespaceURI !== "http://www.w3.org/1999/xhtml" || n.tagName === "STYLE") continue;
+    if (![...n.childNodes].some(x => x.nodeType === 3 && x.textContent.trim())) continue;
+    const b = n.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue;
+    minFs = Math.min(minFs, parseFloat(getComputedStyle(n).fontSize) * k); top = Math.min(top, b.top - o.top); bottom = Math.max(bottom, b.bottom - o.top);
+  }
+  rects.forEach(r => { if (r && r.h > 0) { top = Math.min(top, r.y); bottom = Math.max(bottom, r.y + r.h); } });
+  const used = bottom > top ? bottom - top : 0, out = rects.filter(r => r && (r.x < -8 || r.y < -8 || r.x + r.w > FREE.w + 8 || r.y + r.h > FREE.h + 8)).length;
+  a.problems = [];
+  if (over) a.problems.push(`Hình tràn khung ${FREE.w}×${FREE.h}px dù đã thu nhỏ còn ${Math.round(k * 100)}%: bớt khối hoặc giảm chiều cao`);
+  else if (out) a.problems.push(`${out} phần tử nằm ngoài khung ${FREE.w}×${FREE.h}px`);
+  if (minFs < 17) a.problems.push(`Chữ nhỏ nhất chỉ còn ${Math.round(minFs)}px${k < 1 ? ` vì hình quá khổ nên bị thu nhỏ còn ${Math.round(k * 100)}%` : ""}: chữ tối thiểu 22px và hình phải vừa khung`);
+  if (used < FREE.h * 0.3) a.problems.push(`Hình chỉ cao ${Math.round(used)}px trong khung cao ${FREE.h}px`);
+  a.ok = !a.problems.length; a.info = { k, minFs: minFs === 99 ? 0 : Math.round(minFs), used: Math.round(used) };
+  root.innerHTML = "";
+  const shot = async (vis) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SW * SS}" height="${SH * SS}" viewBox="0 0 ${SW} ${SH}"><foreignObject x="0" y="0" width="${SW}" height="${SH}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${SW}px;height:${SH}px"><style>${fontCss}</style>${shell(P.xhtml, k, vis)}</div></foreignObject></svg>`;
+    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); await img.decode();
+    const cv = makeCanvas(Math.round(SW * SS), Math.round(SH * SS)); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); return cv;
+  };
+  const pad = 30; // room for a shadow or glow around the element
+  const crop = (cv, r) => {
+    const x0 = Math.max(0, Math.floor((r.x + FREE.m - pad) * SS)), y0 = Math.max(0, Math.floor((r.y + FREE.m - pad) * SS));
+    const x1 = Math.min(cv.width, Math.ceil((r.x + r.w + FREE.m + pad) * SS)), y1 = Math.min(cv.height, Math.ceil((r.y + r.h + FREE.m + pad) * SS));
+    if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+    const out = makeCanvas(x1 - x0, y1 - y0); out.getContext("2d").drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+    return { cv: out, x: x0 / SS - FREE.m, y: y0 / SS - FREE.m, w: (x1 - x0) / SS, h: (y1 - y0) / SS };
+  };
+  a.base = await shot(`[data-p],[data-p] *{visibility:hidden!important}`);
+  a.pieces = [];
+  for (let i = 0; i < P.n; i++) {
+    const r = rects[i]; if (!r || r.w < 1 || r.h < 1) { a.pieces.push(null); continue; }
+    // everything hidden but this element; an element tagged inside it is left out, it has its own sprite
+    const cv = await shot(`.fs-root,.fs-root *{visibility:hidden!important}[data-p="${i}"],[data-p="${i}"] *{visibility:visible!important}[data-p="${i}"] [data-p],[data-p="${i}"] [data-p] *{visibility:hidden!important}`);
+    a.pieces.push({ rect: r, sp: crop(cv, r) });
+  }
+  a.ids = ids; a.his = his; a.fit = k;
+}
+// The camera: it moves in on an element tagged "zoom", stays while the next elements are inside its view, and pulls
+// back when one is not, or is tagged "wide". keys: [{ t, z, x, y }], x and y the stage point shown at the centre.
+function freeCamKeys(sc, T, art) {
+  const wide = { z: 1, x: FREE.w / 2, y: FREE.h / 2 }; let cur = wide, lastT = 0; const keys = [];
+  const rectOf = (e) => {
+    if (!e.link) return art.pieces[e.p] && art.pieces[e.p].rect;
+    const A = art.ids[e.a], B = art.ids[e.b]; if (!A || !B) return null;
+    const x = Math.min(A.x, B.x), y = Math.min(A.y, B.y); return { x, y, w: Math.max(A.x + A.w, B.x + B.w) - x, h: Math.max(A.y + A.h, B.y + B.h) - y };
+  };
+  [...T.ev].sort((a, b) => a.t - b.t).forEach(e => {
+    const r = rectOf(e); if (!r) return; let next = cur; lastT = Math.max(lastT, e.t);
+    if (e.zoom) {
+      // A gentle push-in: up to 1.16 the whole width of the picture still fits in the clip (it grows into the side
+      // margins), so no word is cut at the left or right. x stays in the range where that holds.
+      const z = clamp(Math.min(FREE.w / (r.w + 150), FREE.h / (r.h + 150)), 1, 1.16);
+      const lo = (FREE.x + FREE.w / 2) / z, hi = FREE.w - (W - FREE.x - FREE.w / 2) / z;
+      next = { z, x: clamp(r.x + r.w / 2, Math.min(lo, hi), Math.max(lo, hi)), y: clamp(r.y + r.h / 2, FREE.h / 2 / z, FREE.h - FREE.h / 2 / z) };
+    } else if (e.wide) next = wide;
+    else if (cur.z > 1) {
+      const hw = FREE.w / 2 / cur.z, hh = FREE.h / 2 / cur.z;
+      if (r.x < cur.x - hw - 4 || r.x + r.w > cur.x + hw + 4 || r.y < cur.y - hh - 4 || r.y + r.h > cur.y + hh + 4) next = wide;
+    }
+    if (next !== cur) { keys.push({ t: Math.max(0, e.t - 0.25), ...next }); cur = next; }
+  });
+  const end = Math.max(lastT + 1.6, sc.duration - 1.5); // finish on the whole picture when there is time
+  if (cur.z > 1 && end < sc.duration - 0.6) keys.push({ t: end, ...wide });
+  return keys;
+}
+function freeCamAt(keys, tl) {
+  let v = { z: 1, x: FREE.w / 2, y: FREE.h / 2 };
+  for (const k of keys) { if (tl <= k.t) break; const u = easeInOut((tl - k.t) / 0.8); v = { z: v.z + (k.z - v.z) * u, x: v.x + (k.x - v.x) * u, y: v.y + (k.y - v.y) * u }; }
+  return v;
+}
+// An arrow between two elements: from the facing edges, straight when they line up, an S-curve when they do not.
+function freeLinkPath(A, B, off) {
+  const ax = A.x + A.w / 2, ay = A.y + A.h / 2, bx = B.x + B.w / 2, by = B.y + B.h / 2, g = 10;
+  const gapX = Math.max(B.x - (A.x + A.w), A.x - (B.x + B.w)), gapY = Math.max(B.y - (A.y + A.h), A.y - (B.y + B.h));
+  let p0, p3, c1, c2;
+  if (gapX >= gapY) { // side by side
+    const lo = Math.max(A.y, B.y), hi = Math.min(A.y + A.h, B.y + B.h), same = hi - lo >= 24;
+    p0 = { x: bx > ax ? A.x + A.w + g : A.x - g, y: (same ? (lo + hi) / 2 : ay) + off }; p3 = { x: bx > ax ? B.x - g : B.x + B.w + g, y: (same ? (lo + hi) / 2 : by) + off };
+    const mx = (p0.x + p3.x) / 2; c1 = { x: mx, y: p0.y }; c2 = { x: mx, y: p3.y };
+  } else { // one above the other
+    const lo = Math.max(A.x, B.x), hi = Math.min(A.x + A.w, B.x + B.w), same = hi - lo >= 24;
+    p0 = { x: (same ? (lo + hi) / 2 : ax) + off, y: by > ay ? A.y + A.h + g : A.y - g }; p3 = { x: (same ? (lo + hi) / 2 : bx) + off, y: by > ay ? B.y - g : B.y + B.h + g };
+    const my = (p0.y + p3.y) / 2; c1 = { x: p0.x, y: my }; c2 = { x: p3.x, y: my };
+  }
+  const pts = []; pts.above = gapX >= gapY ? (off > 0 ? 32 : -32) : 0; // a side-by-side arrow is short: its label sits beside the line, not on it
+  for (let i = 0; i <= 28; i++) { const u = i / 28, v = 1 - u; pts.push({ x: v * v * v * p0.x + 3 * v * v * u * c1.x + 3 * v * u * u * c2.x + u * u * u * p3.x, y: v * v * v * p0.y + 3 * v * v * u * c1.y + 3 * v * u * u * c2.y + u * u * u * p3.y }); }
+  return pts;
+}
+function drawFreeLink(x, e, pts, age, col) {
+  const k = easeInOut(age / 0.5); if (k <= 0) return;
+  const n = pts.length - 1; const at = (q) => { const f = clamp(q, 0, 1) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * u, y: pts[i].y + (pts[i + 1].y - pts[i].y) * u, i }; };
+  const tip = at(k);
+  x.save(); x.strokeStyle = col.c; x.lineWidth = 6; x.lineCap = "round"; x.lineJoin = "round"; if (e.dash) x.setLineDash([14, 14]);
+  x.beginPath(); x.moveTo(pts[0].x, pts[0].y); for (let j = 1; j <= tip.i; j++) x.lineTo(pts[j].x, pts[j].y); x.lineTo(tip.x, tip.y); x.stroke(); x.setLineDash([]);
+  if (k > 0.2) {
+    const ang = Math.atan2(pts[tip.i + 1].y - pts[tip.i].y, pts[tip.i + 1].x - pts[tip.i].x);
+    x.fillStyle = col.c; x.beginPath(); x.moveTo(tip.x + Math.cos(ang) * 10, tip.y + Math.sin(ang) * 10);
+    x.lineTo(tip.x - Math.cos(ang - 0.5) * 22, tip.y - Math.sin(ang - 0.5) * 22); x.lineTo(tip.x - Math.cos(ang + 0.5) * 22, tip.y - Math.sin(ang + 0.5) * 22); x.closePath(); x.fill();
+  }
+  const run = (age - 0.5) / 1.1; // a packet travels the arrow twice once it is drawn
+  if (run > 0 && run < 2) { const q = at(run % 1); glow(x, q.x, q.y, 30, col.rgb, 0.9); x.fillStyle = COL.white; x.beginPath(); x.arc(q.x, q.y, 7, 0, Math.PI * 2); x.fill(); }
+  if (e.label && k > 0.6) {
+    const m = at(0.5); m.y += pts.above; x.globalAlpha *= clamp((k - 0.6) / 0.4, 0, 1); x.font = `700 22px ${MONO}`;
+    const tw = x.measureText(e.label).width + 26;
+    x.beginPath(); x.roundRect(m.x - tw / 2, m.y - 20, tw, 40, 20); x.fillStyle = COL.disk; x.fill(); x.strokeStyle = col.c; x.lineWidth = 2.5; x.stroke();
+    x.fillStyle = COL.white; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(e.label, m.x, m.y + 1);
+  }
+  x.restore();
+}
+function drawFreePiece(x, e, pc, age, art, ac) {
+  const r = pc.rect, sp = pc.sp; if (!sp) return;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2; let a = 1, s = 1, dx = 0, dy = 0, wipe = 1, land = -1;
+  if (e.fx === "rise") { a = easeOut(age / 0.3); dy = (1 - easeOut(age / 0.5)) * 48; }
+  else if (e.fx === "left" || e.fx === "right") { a = easeOut(age / 0.3); dx = (e.fx === "left" ? -1 : 1) * (1 - easeOut(age / 0.5)) * 110; }
+  else if (e.fx === "fade") a = easeOut(age / 0.45);
+  else if (e.fx === "type") wipe = clamp(age / clamp(r.w / 1100, 0.25, 0.8), 0, 1);
+  else if (e.fx === "stamp") { a = easeOut(age / 0.1); s = 1 + 1.1 * (1 - easeOut(age / 0.24)); land = 0.2; }
+  else if (e.fx === "fly" && art.ids[e.from]) { // travels on a low arc from the named element, growing to its own size
+    const f = art.ids[e.from], u = easeInOut(age / 0.75), s0 = clamp(f.w / r.w, 0.3, 1);
+    a = easeOut(age / 0.12); s = s0 + (1 - s0) * u; dx = (f.x + f.w / 2 - cx) * (1 - u); dy = (f.y + f.h / 2 - cy) * (1 - u) - Math.sin(Math.PI * u) * 36; land = 0.72;
+  } else { a = easeOut(age / 0.2); s = 0.72 + 0.28 * spring(age); }
+  if (e.shake) { const q = age - 0.3; if (q > 0 && q < 0.6) dx += Math.sin(q * 48) * 9 * (1 - q / 0.6); }
+  x.save(); x.globalAlpha *= a; x.translate(cx + dx, cy + dy); x.scale(s, s); x.translate(-cx, -cy);
+  if (wipe < 1) { x.beginPath(); x.rect(sp.x, sp.y, r.x - sp.x + r.w * wipe, sp.h); x.clip(); }
+  x.drawImage(sp.cv, sp.x, sp.y, sp.w, sp.h);
+  x.restore();
+  if (wipe < 1) { x.fillStyle = ac.c; x.fillRect(r.x + r.w * wipe + 2, r.y + r.h * 0.14, 12, r.h * 0.72); } // the caret
+  const q = land < 0 ? -1 : (age - land) / 0.45; // a ring as it lands
+  if (q > 0 && q < 1) { const g = 4 + easeOut(q) * 16; x.save(); x.globalAlpha *= (1 - q) * 0.85; x.strokeStyle = ac.c; x.lineWidth = 5; x.beginPath(); x.roundRect(r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, r.r + g); x.stroke(); x.restore(); }
+}
+let freeCanvas = null;
+function drawFree(c, sc, tl, ac) {
+  const note = (msg) => { c.save(); c.font = `600 34px ${FONT}`; c.fillStyle = COL.muted; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(msg, CX, FREE.y + FREE.h / 2); c.restore(); };
+  if (!String(sc.html || "").trim()) { note("Cảnh tự do chưa có hình (HTML)"); return; }
+  const art = freeArt(sc.html);
+  if (!art.ready) {
+    if (art.failed) { note("Không dựng được hình của cảnh này"); return; }
+    if (!art.wait) art.wait = art.promise.then(() => { try { pv.draw(); } catch (e) {} }); // the preview redraws once the sprites exist
+    note("Đang dựng hình…"); return;
+  }
+  const T = freeTimeline(sc); if (!T.cam) T.cam = freeCamKeys(sc, T, art);
+  const cam = freeCamAt(T.cam, tl), M = FREE.m, FH = FREE.h + 2 * M;
+  // The picture is drawn on its own layer, so a zoomed picture can fade out at the top and bottom instead of
+  // cutting into the heading and the captions.
+  if (!freeCanvas) freeCanvas = makeCanvas(W, FH);
+  const x = freeCanvas.getContext("2d"); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, W, FH);
+  x.translate(FREE.x + FREE.w / 2, M + FREE.h / 2); x.scale(cam.z, cam.z); x.translate(-cam.x, -cam.y);
+  x.globalAlpha = easeOut(tl / 0.35);
+  x.drawImage(art.base, -M, -M, FREE.w + 2 * M, FH);
+  T.ev.forEach(e => { if (e.link) return; const pc = art.pieces[e.p]; if (pc && tl > e.t) drawFreePiece(x, e, pc, tl - e.t, art, ac); });
+  const pair = {}; // two arrows between the same two elements run side by side
+  T.ev.forEach(e => {
+    if (!e.link) return; const A = art.ids[e.a], B = art.ids[e.b]; if (!A || !B) return;
+    const key = [e.a, e.b].sort().join("\n"), nth = pair[key] = (pair[key] ?? -1) + 1;
+    const two = T.ev.filter(o => o.link && [o.a, o.b].sort().join("\n") === key).length > 1;
+    if (tl > e.t) drawFreeLink(x, e, freeLinkPath(A, B, two ? (nth % 2 ? 24 : -24) : 0), tl - e.t, FREE_COLORS[e.color] || ac);
+  });
+  T.his.forEach(h => {
+    const r = art.his[h.j], q = (tl - h.t) / 1.4; if (!r || q <= 0 || q >= 1) return;
+    x.save(); x.globalAlpha *= q < 0.15 ? q / 0.15 : 1 - (q - 0.15) / 0.85;
+    x.beginPath(); x.roundRect(r.x - 6, r.y - 6, r.w + 12, r.h + 12, r.r + 6); x.fillStyle = `rgba(${ac.rgb},0.14)`; x.fill(); x.strokeStyle = ac.c; x.lineWidth = 5; x.stroke(); x.restore();
+  });
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = "destination-in";
+  const edge = (M + (cam.z - 1) * 130) / FH; // the closer the camera, the more of the picture runs past the edge: fade it over a longer stretch
+  const g = x.createLinearGradient(0, 0, 0, FH); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(edge, "#000"); g.addColorStop(1 - edge, "#000"); g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g; x.fillRect(0, 0, W, FH); x.globalCompositeOperation = "source-over";
+  c.drawImage(freeCanvas, 0, FREE.y - M);
+}
 function drawScene(c, s, sc, tl, t) {
   if (sc.layout === "outro") { drawOutro(c, s, sc, tl, t); return; }
-  const tm = sceneTimes(sc); const pts = positions(sc);
-  const isCompare = sc.layout === "compare" || sc.layout === "before-after";
-  if (sc.layout === "title") {
-    c.font = `800 118px ${FONT}`;
-    drawTokens(c, parseAccent(sc.heading || s.title), 540, 720, 940, 128, { upper: true, base: COL.blue, reveal: easeOut(tl / 0.9), maxLines: 3 });
-    c.fillStyle = COL.orange; c.fillRect(540 - 90 * easeOut((tl - 0.3) / 0.5), 930, 180 * easeOut((tl - 0.3) / 0.5), 10);
+  const tm = sceneTimes(sc); const ac = accentOf(sc);
+  const isTitle = sc.layout === "title"; const isCompare = sc.layout === "compare" || sc.layout === "before-after";
+  // Headings alternate between centred and left-aligned with an accent bar.
+  const left = isTitle ? (sc._v || 0) % 2 === 1 : (sc._i || 0) % 2 === 1;
+  // The opening heading is on screen from the first frame and slams in.
+  const slam = (y, draw) => { if (!sc._hook) return draw(easeOut(tl / 0.4)); const z = 1 + 0.15 * (1 - spring(tl)); c.save(); c.translate(CX, y); c.scale(z, z); c.translate(-CX, -y); draw(1); c.restore(); };
+  const bar = easeOut((tl - 0.2) / 0.5);
+  if (isTitle) {
+    c.font = `800 112px ${FONT}`;
+    slam(660, (reveal) => drawTokens(c, parseAccent(sc.heading || s.title), left ? CX + 14 : CX, 660, left ? 840 : 860, 124, { upper: true, base: COL.white, acc: ac.c, reveal, maxLines: 3, align: left ? "left" : "center" }));
+    c.fillStyle = ac.c; c.fillRect(left ? CX - 406 : CX - 90 * bar, 880, 180 * bar, 10);
   } else {
-    c.font = `800 82px ${FONT}`;
-    drawTokens(c, parseAccent(sc.heading), 540, 345, 960, 94, { upper: true, base: COL.blue, reveal: easeOut(tl / 0.7), maxLines: 2 });
+    c.font = `800 78px ${FONT}`;
+    let n = 1;
+    slam(400, (reveal) => { n = drawTokens(c, parseAccent(sc.heading), left ? CX + 20 : CX, 400, left ? 840 : 860, 90, { upper: true, base: COL.white, acc: ac.c, reveal, maxLines: 2, align: left ? "left" : "center" }); });
+    c.fillStyle = ac.c;
+    if (left && sc.heading) c.fillRect(SAFE.l + 6, 400 - n * 45 * bar, 12, n * 90 * bar);
   }
+  if (freeUse(sc)) { drawFree(c, sc, tl, ac); return; }
+  // The figure is scaled into the space between the heading and the captions, and the camera keeps moving over it.
+  const pts = positions(sc);
+  let fit = 1, from = { x: CX, y: 1100 }, to = { x: CX, y: 1100 };
+  if (!isTitle) {
+    const box = figureBox(sc, pts); const top = isSim(sc.layout) ? 500 : 622, bottom = 1292;
+    fit = Math.min(850 / (box.x1 - box.x0), (bottom - top) / (box.y1 - box.y0), 1.18);
+    from = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }; to = { x: CX, y: (top + bottom) / 2 };
+  }
+  const cam = cameraAt(sc, pts, tl, from);
+  c.save(); c.translate(to.x + cam.x, to.y + cam.y); c.scale(fit * cam.z, fit * cam.z); c.translate(-from.x, -from.y);
+  drawFigure(c, sc, tl, t, tm, isCompare, pts, ac);
+  c.restore();
+}
+function drawFigure(c, sc, tl, t, tm, isCompare, base, ac) {
   if (sc.layout === "code") { drawCode(c, sc, tl); return; }
   if (sc.layout === "array") { drawArray(c, sc, tl); return; }
   if (SIMS[sc.layout]) { drawSim(c, sc, tl); return; }
+  const pts = base.slice();
+  base.forEach((p, i) => { if (p && !p.bar) pts[i] = { ...p, y: p.y + Math.sin(t * 1.7 + i * 1.9) * 5 }; });
   if (isCompare) {
     const k = easeOut((tl - 0.15) / 0.5);
+    const end = Math.max(1180, ...pts.filter(Boolean).map(p => p.y + p.r + 80));
     c.save(); c.globalAlpha *= k;
-    c.strokeStyle = "rgba(255,255,255,0.18)"; c.lineWidth = 4; c.setLineDash([16, 14]);
-    c.beginPath(); c.moveTo(540, 620); c.lineTo(540, 1440); c.stroke(); c.setLineDash([]);
-    c.beginPath(); c.arc(540, 1030, 52, 0, Math.PI * 2); c.fillStyle = COL.orange; c.fill();
-    c.fillStyle = COL.ink; c.font = `800 40px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("VS", 540, 1032);
+    c.strokeStyle = "rgba(255,255,255,0.18)"; c.lineWidth = 4; c.setLineDash([16, 14]); c.lineDashOffset = -t * 30;
+    c.beginPath(); c.moveTo(540, 620); c.lineTo(540, end); c.stroke(); c.setLineDash([]);
+    c.beginPath(); c.arc(540, 1030, 52, 0, Math.PI * 2); c.fillStyle = COL.disk; c.fill(); c.strokeStyle = ac.c; c.lineWidth = 4; c.stroke();
+    c.fillStyle = COL.white; c.font = `800 40px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("VS", 540, 1032);
     const ba = sc.layout === "before-after";
     const lt = (sc.left || (ba ? "TRƯỚC" : "A")).toLocaleUpperCase("vi"), rt = (sc.right || (ba ? "SAU" : "B")).toLocaleUpperCase("vi");
-    [[290, lt, COL.blue], [790, rt, COL.orange]].forEach(([x, txt, col]) => {
-      c.font = `800 46px ${FONT}`; const tw = Math.min(440, c.measureText(txt).width + 56);
+    [[290, lt, ba ? COL.red : COL.blue], [790, rt, ba ? COL.green : COL.orange]].forEach(([x, txt, col]) => {
+      c.font = `800 46px ${FONT}`; const tw = Math.min(400, c.measureText(txt).width + 56);
       c.beginPath(); c.roundRect(x - tw / 2, 600, tw, 76, 38); c.fillStyle = col; c.fill();
       c.fillStyle = COL.ink; c.fillText(txt, x, 640, tw - 30);
     });
-    if (ba) { drawMark(c, { x: 290 + 150, y: 590 + 70, r: 30 }, "cross", easeOut((tl - 0.6) / 0.4)); drawMark(c, { x: 790 + 110, y: 590 + 70, r: 30 }, "check", easeOut((tl - 0.8) / 0.4)); }
+    if (ba) { drawMark(c, { x: 290 + 150, y: 590 + 70, r: 30 }, "cross", tl - 0.6); drawMark(c, { x: 790 + 110, y: 590 + 70, r: 30 }, "check", tl - 0.8); }
     c.restore();
   }
   const isPaired = (l) => sc.links.some(o => o.from === l.to && o.to === l.from);
-  sc.links.forEach((l, j) => { if (pts[l.from] && pts[l.to]) drawLink(c, pts[l.from], pts[l.to], l.label, (tl - tm.linkAt(j)) / 0.45, t, "line", isPaired(l)); });
-  sc.actors.forEach((a, i) => { if (pts[i]) drawActor(c, a, pts[i], (tl - tm.actorAt(i)) / 0.45, i === sc.focus && tl > tm.linksEnd, t); });
-  sc.links.forEach((l, j) => { if (pts[l.from] && pts[l.to]) drawLink(c, pts[l.from], pts[l.to], l.label, (tl - tm.linkAt(j)) / 0.45, t, "label", isPaired(l)); });
-  if (sc.mark && pts[sc.mark.index]) drawMark(c, pts[sc.mark.index], sc.mark.type, (tl - tm.markAt) / 0.35);
-  if (sc.layout === "title" && s.hook && !sc.subtitle) { /* hook is shown via subtitle */ }
+  const links = (mode) => sc.links.forEach((l, j) => { if (pts[l.from] && pts[l.to]) drawLink(c, pts[l.from], pts[l.to], l.label, (tl - tm.linkAt(j)) / 0.45, t, mode, isPaired(l), ac); });
+  links("line");
+  const f = focusAt(sc, tl);
+  sc.actors.forEach((a, i) => { if (pts[i]) drawActor(c, a, pts[i], tl - tm.actorAt(i), f ? f.w[i] : +(!sc._beats && i === sc.focus && tl > tm.linksEnd), t, f ? f.dim * (1 - f.w[i]) : 0, ac); });
+  links("label");
+  if (sc.mark && pts[sc.mark.index]) drawMark(c, pts[sc.mark.index], sc.mark.type, tl - tm.markAt);
+  else if (sc._hook && pts.length) { // no mark in the opening scene: a ripple takes its place
+    const p = pts[sc.focus >= 0 ? sc.focus : pts.length - 1], q = (tl - HOOK_AT) / 0.7;
+    if (p && q > 0 && q < 1 && !p.bar) { c.save(); c.globalAlpha *= 1 - q; c.strokeStyle = ac.c; c.lineWidth = 8; c.beginPath(); c.arc(p.x, p.y, p.r + 10 + easeOut(q) * 90, 0, Math.PI * 2); c.stroke(); c.restore(); }
+  }
 }
-function drawSubtitle(c, text, tl, d) {
+const CAP_W = SAFE.r - SAFE.l, CAP_TEXT = CAP_W - 60, CAP_BOTTOM = 1550;
+function drawSubtitle(c, text, tl, ac = ACCENTS.cyan) {
   if (!text) return;
-  const k = easeOut(tl / 0.25) * (1 - easeOut((tl - (d - 0.18)) / 0.18));
-  if (k <= 0) return;
+  const k = easeOut(tl / 0.25); if (k <= 0) return;
   c.save(); c.globalAlpha *= k;
   c.font = `600 50px ${FONT}`;
-  const toks = parseAccent(text); const { lines } = wrapTokens(c, toks, 900);
-  const nl = Math.min(lines.length, 3); const bh = 70 + nl * 64; const y = 1660;
-  c.beginPath(); c.roundRect(60, y - bh / 2, W - 120, bh, 26); c.fillStyle = "rgba(4,8,18,0.82)"; c.fill();
-  c.strokeStyle = "rgba(255,255,255,0.08)"; c.lineWidth = 2; c.stroke();
-  drawTokens(c, toks, 540, y, 900, 64, { base: COL.white, acc: COL.orange, reveal: easeOut((tl - 0.1) / Math.min(1.1, d * 0.45)), maxLines: 3 });
+  const toks = parseAccent(text); const { lines } = wrapTokens(c, toks, CAP_TEXT);
+  const nl = Math.min(lines.length, 3); const bh = 52 + nl * 64; const y = CAP_BOTTOM - bh / 2;
+  glassCard(c, SAFE.l, y - bh / 2, CAP_W, bh, `rgba(${ac.rgb},0.35)`, 26);
+  drawTokens(c, toks, CX, y, CAP_TEXT, 64, { base: COL.white, acc: ac.c, reveal: easeOut((tl - 0.1) / 0.8), maxLines: 3 });
   c.restore();
 }
 // Burned-in captions: the narration is shown in the bottom box (Reels has no closed captions),
 // and the scene's punchline moves up under the heading.
-function drawPunch(c, sc, tl, d) {
-  if (!sc.subtitle || sc.layout === "outro") return;
-  const k = easeOut((tl - 0.2) / 0.3) * (1 - easeOut((tl - (d - 0.18)) / 0.18));
-  if (k <= 0) return;
+function drawPunch(c, sc, tl) {
+  if (!sc.subtitle || sc.layout === "outro" || isSim(sc.layout) || freeUse(sc)) return; // simulations and free-form pictures need the room
+  const k = easeOut((tl - 0.1) / 0.3); if (k <= 0) return;
   c.save(); c.globalAlpha *= k; c.font = `600 40px ${FONT}`;
-  drawTokens(c, parseAccent(sc.subtitle), 540, sc.layout === "title" ? 1050 : 505, 920, 50, { base: "rgba(230,237,247,0.92)", acc: COL.orange, reveal: 1, maxLines: 2 });
+  drawTokens(c, parseAccent(sc.subtitle), CX, sc.layout === "title" ? 950 : 540, 860, 50, { base: COL.muted, acc: accentOf(sc).c, reveal: 1, maxLines: 2 });
   c.restore();
 }
-function drawCaption(c, cue, t) {
-  const k = easeOut((t - cue.s) / 0.12) * (1 - easeOut((t - (cue.e - 0.08)) / 0.08));
-  if (k <= 0) return;
-  c.save(); c.globalAlpha *= k; c.font = `600 46px ${FONT}`;
-  const toks = cue.t.split(/\s+/).filter(Boolean).map(w => ({ w, acc: false }));
-  const { lines } = wrapTokens(c, toks, 900); const nl = Math.min(lines.length, 3); const bh = 64 + nl * 60; const y = 1660;
-  c.beginPath(); c.roundRect(60, y - bh / 2, W - 120, bh, 26); c.fillStyle = "rgba(4,8,18,0.86)"; c.fill();
-  c.strokeStyle = "rgba(255,255,255,0.08)"; c.lineWidth = 2; c.stroke();
-  drawTokens(c, toks, 540, y, 900, 60, { base: COL.white, reveal: 1, maxLines: 3 });
+// Cues closer together than this share one caption box: only the words change, the box does not blink.
+const CAP_JOIN = 1;
+const capLines = new WeakMap(); // cue list -> the most lines any cue needs, so the box keeps one height
+function drawCaption(c, cues, t, ac = ACCENTS.cyan) {
+  let i = -1; while (i + 1 < cues.length && cues[i + 1].s <= t) i++;
+  if (i < 0) return;
+  const q = cues[i], prev = cues[i - 1], next = cues[i + 1];
+  const joinsPrev = !!prev && q.s - prev.e < CAP_JOIN, joinsNext = !!next && next.s - q.e < CAP_JOIN;
+  if (!joinsNext && t >= q.e) return;
+  const box = (joinsPrev ? 1 : easeOut((t - q.s) / 0.12)) * (joinsNext ? 1 : 1 - easeOut((t - (q.e - 0.1)) / 0.1));
+  if (box <= 0) return;
+  c.save(); c.font = `600 46px ${FONT}`;
+  let most = capLines.get(cues);
+  if (!most) { most = cues.reduce((m, x) => Math.max(m, Math.min(3, wrapTokens(c, x.t.split(/\s+/).filter(Boolean).map(w => ({ w })), CAP_TEXT).lines.length)), 1); if (!document.fonts || document.fonts.status === "loaded") capLines.set(cues, most); }
+  const bh = 52 + most * 60; const y = CAP_BOTTOM - bh / 2;
+  c.globalAlpha *= box;
+  glassCard(c, SAFE.l, y - bh / 2, CAP_W, bh, `rgba(${ac.rgb},0.35)`, 26);
+  // the word being said lights up; its time is estimated from its share of the cue's characters
+  const words = q.t.split(/\s+/).filter(Boolean); const total = words.reduce((a, w) => a + w.length + 1, 0);
+  const at = clamp((t - q.s) / Math.max(0.1, q.e - q.s), 0, 0.999) * total;
+  let acc = 0, now = 0; while (now < words.length - 1 && acc + words[now].length + 1 <= at) acc += words[now++].length + 1;
+  if (joinsPrev) c.globalAlpha *= 0.25 + 0.75 * easeOut((t - q.s) / 0.12);
+  drawTokens(c, words.map((w, j) => ({ w, acc: j === now && t < q.e })), CX, y, CAP_TEXT, 60, { base: COL.white, acc: ac.c, reveal: 1, maxLines: 3 });
   c.restore();
 }
 const burnOn = () => state.settings.burnCaptions !== false;
-const withCues = (s, voices) => burnOn() ? { ...s, _cues: chunkCues(buildCues(s, voices)) } : s;
+// Everything belonging to one scene (not the background, top bar or captions).
+function drawSceneLayer(c, s, sc, tl, t) {
+  c.save();
+  drawScene(c, s, sc, tl, t);
+  if (s._cues && narrationText(sc)) drawPunch(c, sc, tl); else drawSubtitle(c, sc.subtitle, tl, accentOf(sc));
+  c.restore();
+}
+const XFADE = 0.22; // seconds two scenes overlap at a cut
+let sceneCanvas = null;
+function sceneLayerCtx() {
+  if (!sceneCanvas) sceneCanvas = makeCanvas(W, H);
+  const x = sceneCanvas.getContext("2d"); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, W, H);
+  return x;
+}
 function drawFrame(c, s, t) {
   const total = totalDur(s);
   t = clamp(t, 0, Math.max(0, total - 1e-4));
   let acc = 0, idx = 0;
   for (; idx < s.scenes.length - 1; idx++) { if (t < acc + s.scenes[idx].duration) break; acc += s.scenes[idx].duration; }
-  const sc = s.scenes[idx]; const tl = t - acc; const d = sc.duration;
-  drawBg(c, t); drawChrome(c, s, t, total);
-  const inK = easeOut(tl / 0.35); const outK = idx === s.scenes.length - 1 ? 1 : 1 - easeInOut((tl - (d - 0.25)) / 0.25);
-  c.save(); c.globalAlpha = clamp(inK, 0, 1) * clamp(outK, 0, 1);
-  c.translate((1 - inK) * 70 - (1 - outK) * 70, 0);
-  drawScene(c, s, sc, tl, t);
-  c.restore();
-  if (s._cues && narrationText(sc)) {
-    drawPunch(c, sc, tl, d);
-    const cue = s._cues.find(q => t >= q.s && t < q.e);
-    if (cue) drawCaption(c, cue, t);
-  } else drawSubtitle(c, sc.subtitle, tl, d);
+  const sc = s.scenes[idx]; const tl = t - acc;
+  const mix = idx > 0 && tl < XFADE ? easeInOut(tl / XFADE) : 1; const ac = accentOf(sc);
+  drawBg(c, t, mix < 1 ? [[accentOf(s.scenes[idx - 1]).rgb, 1 - mix], [ac.rgb, mix]] : [[ac.rgb, 1]]); drawChrome(c, s, t, total);
+  if (mix < 1) { // crossfade: the last scene, held at its end, gives way as the new one rises in
+    const k = mix; const prev = s.scenes[idx - 1];
+    // each side is drawn whole, then faded, because some painters set their own opacity
+    drawSceneLayer(sceneLayerCtx(), s, prev, prev.duration - 0.001, t);
+    c.save(); c.globalAlpha *= 1 - k; c.drawImage(sceneCanvas, 0, 0); c.restore();
+    drawSceneLayer(sceneLayerCtx(), s, sc, tl, t);
+    c.save(); c.globalAlpha *= k; c.drawImage(sceneCanvas, 0, (1 - k) * 20); c.restore();
+  } else drawSceneLayer(c, s, sc, tl, t);
+  if (s._cues) drawCaption(c, s._cues, t, ac);
 }
 
 /* ================= audio (generated) ================= */
@@ -3649,12 +4214,14 @@ async function renderAudio(s, voices, sampleRate = 48000) {
   };
   let acc = 0;
   s.scenes.forEach((sc, si) => {
-    const tm = sceneTimes(sc);
+    const tm = sceneTimes(sc); const free = freeUse(sc);
     whoosh(acc + (si === 0 ? 0.02 : -0.1 + 0.1));
     if (isSim(sc.layout)) stepStarts(sc).forEach((t0, j) => { if (j) blip(acc + t0 + 0.05, 760, 0.08); });
-    if (sc.layout !== "code") sc.actors.forEach((_, i) => blip(acc + tm.actorAt(i) + 0.05, 600 + i * 90, 0.1));
-    if (sc.layout !== "code") sc.links.forEach((_, j) => blip(acc + tm.linkAt(j) + 0.4, 1200, 0.06));
-    if (sc.mark && sc.layout !== "code") blip(acc + tm.markAt, sc.mark.type === "check" ? 1320 : 300, 0.16);
+    if (free) freeTimeline(sc).ev.forEach((e, j) => blip(acc + e.t + (e.link ? 0.4 : e.fx === "fly" ? 0.7 : 0.05), e.link ? 1200 : e.fx === "stamp" ? 1320 : 600 + (j % 6) * 70, e.link ? 0.06 : e.fx === "stamp" ? 0.14 : 0.08));
+    if (!free && sc.layout !== "code") sc.actors.forEach((_, i) => blip(acc + tm.actorAt(i) + 0.05, 600 + i * 90, 0.1));
+    if (!free && sc.layout !== "code") sc.links.forEach((_, j) => blip(acc + tm.linkAt(j) + 0.4, 1200, 0.06));
+    if (free) {} else if (sc.mark && sc.layout !== "code") blip(acc + tm.markAt, sc.mark.type === "check" ? 1320 : 300, 0.16);
+    else if (sc._hook && sc.actors.length && sc.layout !== "code" && !isSim(sc.layout)) blip(acc + HOOK_AT, 300, 0.14);
     if (sc.layout === "outro") { const ta = acc + Math.min(1.8, sc.duration * 0.45); blip(ta, 900, 0.16); blip(ta + 0.09, 1350, 0.12); }
     const v = voices && voices[si];
     if (v && v.buffer) {
@@ -3822,6 +4389,25 @@ async function prefetchVoices(s, opts, onStep) {
   const worker = async () => { while (next < texts.length) { const t = texts[next++]; try { await narrationAudio(t, opts); } catch (e) {} done++; if (onStep) onStep(done, texts.length); } };
   await Promise.all(Array.from({ length: Math.min(width, texts.length) }, worker));
 }
+// Where each sentence of a voiced scene starts: guessed from its share of the text, then moved to the nearest pause.
+function sentenceParts(buffer, text) {
+  const sens = String(text).split(/(?<=[.!?…])\s+/).map(x => x.trim()).filter(Boolean); if (sens.length < 2) return null;
+  const data = buffer.getChannelData(0); const win = Math.round(buffer.sampleRate * 0.02); const step = win / buffer.sampleRate;
+  const rms = []; let peak = 0;
+  for (let i = 0; i + win <= data.length; i += win) { let q = 0; for (let j = i; j < i + win; j++) q += data[j] * data[j]; const v = Math.sqrt(q / win); rms.push(v); if (v > peak) peak = v; }
+  const pauses = []; let from = -1;
+  rms.forEach((v, k) => { if (v < peak * 0.06) { if (from < 0) from = k; } else { if (from > 0 && (k - from) * step >= 0.12) pauses.push((from + k) / 2 * step); from = -1; } });
+  const total = sens.reduce((a, x) => a + x.length, 0); let chars = 0, prev = 0;
+  return sens.map((sen, i) => {
+    chars += sen.length; let cut = buffer.duration;
+    if (i < sens.length - 1) {
+      const guess = buffer.duration * chars / total;
+      const near = pauses.filter(p => p > prev + 0.3 && Math.abs(p - guess) <= 0.9).sort((a, b) => Math.abs(a - guess) - Math.abs(b - guess))[0];
+      cut = Math.min(buffer.duration, near !== undefined ? near : Math.max(prev + 0.3, guess));
+    }
+    const part = { t: prev, d: Math.max(0.1, cut - prev), text: sen }; prev = cut; return part;
+  });
+}
 async function prepareVoice(s, onStep, onNote) {
   if (!voiceOn() || !s.scenes.some(sc => narrationText(sc))) return { script: s, voices: null };
   if (onNote) onNote("Đang tìm cách đọc cho từ tiếng Anh mới");
@@ -3843,22 +4429,25 @@ async function prepareVoice(s, onStep, onNote) {
     let buffer;
     try { buffer = await narrationAudio(ttsText(text), opts); }
     catch (e) { throw new Error(`cảnh ${i + 1}: ${(e && e.message) || e}`); }
-    voices.push({ buffer });
+    const parts = sentenceParts(buffer, text);
+    voices.push(parts ? { buffer, parts } : { buffer });
     scenes.push({ ...sc, duration: Math.max(sc.duration, Math.round((VOICE_LEAD + buffer.duration + VOICE_TAIL) * 10) / 10) });
   }
   return { script: { ...s, scenes }, voices };
 }
 
 /* ================= encoder ================= */
-let encoderPlan = null; // {video:{codec, muxCodec}, audio:{codec, muxCodec}|null} or {fallback:true}
-async function pickEncoder() {
-  if (encoderPlan) return encoderPlan;
+const encoderPlans = new Map(); // fps -> {video:{codec, muxCodec}, audio:{codec, muxCodec}|null} or {fallback:true}
+async function pickEncoder(fps = FPS) {
+  if (encoderPlans.has(fps)) return encoderPlans.get(fps);
+  let encoderPlan = null;
   const hasWC = typeof VideoEncoder !== "undefined" && typeof window.Mp4Muxer !== "undefined";
   if (hasWC) {
-    const vids = [["avc1.640028", "avc"], ["avc1.4d0028", "avc"], ["vp09.00.40.08", "vp9"], ["av01.0.08M.08", "av1"]];
+    // 1080x1920 at 60 fps is beyond codec level 4.0, so it asks for one level higher
+    const vids = fps > 30 ? [["avc1.64002a", "avc"], ["avc1.4d002a", "avc"], ["vp09.00.41.08", "vp9"], ["av01.0.09M.08", "av1"]] : [["avc1.640028", "avc"], ["avc1.4d0028", "avc"], ["vp09.00.40.08", "vp9"], ["av01.0.08M.08", "av1"]];
     for (const [codec, mux] of vids) {
       try {
-        const cfg = { codec, width: W, height: H, bitrate: 5_000_000, framerate: FPS };
+        const cfg = { codec, width: W, height: H, bitrate: 5_000_000, framerate: fps };
         if (mux === "avc") cfg.avc = { format: "avc" };
         const r = await VideoEncoder.isConfigSupported(cfg);
         if (r.supported) { encoderPlan = { video: { cfg, mux } }; break; }
@@ -3875,6 +4464,7 @@ async function pickEncoder() {
     }
   }
   if (!encoderPlan) encoderPlan = { fallback: typeof MediaRecorder !== "undefined" };
+  encoderPlans.set(fps, encoderPlan);
   return encoderPlan;
 }
 // Yields to the event loop without a timer. Browsers slow timers to about one a second in a background tab, so a
@@ -3884,7 +4474,7 @@ yieldChan.port1.onmessage = () => { const r = yieldWaiters.shift(); if (r) r(); 
 const nextTick = () => new Promise(r => { yieldWaiters.push(r); yieldChan.port2.postMessage(0); });
 async function renderMp4(s, job) {
   s = withOutro(s);
-  const plan = await pickEncoder();
+  let plan = await pickEncoder(), fps = FPS;
   if (plan.fallback) return renderWebm(s, job);
   if (!plan.video) throw new Error("Trình duyệt này không xuất được video.");
   await ensureFonts();
@@ -3894,26 +4484,32 @@ async function renderMp4(s, job) {
     catch (e) { throw new Error("Không tạo được giọng đọc: " + ((e && e.message) || e)); }
     job.phase = "";
   }
-  s = withCues(s, voices);
-  const total = totalDur(s); const nFrames = Math.ceil(total * FPS);
+  s = withTimeline(s, voices);
+  const back = await prepareFree(s);
+  const total = totalDur(s);
+  // Keep clips under ~19 MB so they fit the library (20 MB per file); long clips use a lower bitrate, never below 1.2 Mbps.
+  const vbr = LOCAL ? 5_000_000 : Math.round(clamp((17 * 8 * 1048576) / Math.max(1, total) - 160000, 1_200_000, 5_000_000));
+  if (!LOCAL && (vbr + 160000) * total / 8 > 20 * 1048576) job.note = "Clip dài: file có thể lớn hơn 20 MB, khi đó chỉ tải về được.";
+  if (back.length) job.note = [job.note, `Cảnh ${back.join(", ")} dùng bố cục mẫu vì hình vẽ riêng không dùng được.`].filter(Boolean).join(" ");
+  // 60 fps unless the bitrate is so low that twice the frames would cost too much sharpness
+  if (LOCAL || vbr >= 2_500_000) { const fast = await pickEncoder(CLIP_FPS); if (fast.video) { plan = fast; fps = CLIP_FPS; } }
+  const nFrames = Math.ceil(total * fps);
   const audioBuf = plan.audio ? await renderAudio(s, voices) : null;
   const target = new Mp4Muxer.ArrayBufferTarget();
-  const muxOpts = { target, video: { codec: plan.video.mux, width: W, height: H, frameRate: FPS }, fastStart: "in-memory", firstTimestampBehavior: "offset" };
+  const muxOpts = { target, video: { codec: plan.video.mux, width: W, height: H, frameRate: fps }, fastStart: "in-memory", firstTimestampBehavior: "offset" };
   if (plan.audio) muxOpts.audio = { codec: plan.audio.mux, numberOfChannels: 2, sampleRate: 48000 };
   const muxer = new Mp4Muxer.Muxer(muxOpts);
   let encErr = null;
   const venc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: (e) => { encErr = e; } });
-  // Keep clips under ~19 MB so they fit the library (20 MB per file); long clips use a lower bitrate, never below 1.2 Mbps.
-  const vbr = LOCAL ? 5_000_000 : Math.round(clamp((17 * 8 * 1048576) / Math.max(1, total) - 160000, 1_200_000, 5_000_000));
   venc.configure({ ...plan.video.cfg, bitrate: vbr });
   const canvas = new OffscreenCanvas(W, H); const c = canvas.getContext("2d");
   for (let i = 0; i < nFrames; i++) {
     if (job.cancelled) { try { venc.close(); } catch (e) {} throw new Error("Đã hủy"); }
     if (encErr) throw encErr;
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
-    drawFrame(c, s, i / FPS);
-    const vf = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
-    venc.encode(vf, { keyFrame: i % (FPS * 2) === 0 }); vf.close();
+    drawFrame(c, s, i / fps);
+    const vf = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+    venc.encode(vf, { keyFrame: i % (fps * 2) === 0 }); vf.close();
     while (venc.encodeQueueSize > 6) await nextTick();
     if (i % 6 === 0) { job.progress = 0.05 + (i / nFrames) * (plan.audio ? 0.87 : 0.93); onJobProgress(job); await nextTick(); }
   }
@@ -3936,14 +4532,15 @@ async function renderMp4(s, job) {
   }
   muxer.finalize();
   job.progress = 1; onJobProgress(job);
-  return { blob: new Blob([target.buffer], { type: "video/mp4" }), ext: "mp4", mime: "video/mp4", duration: total, voiced: !!voices, cues: buildCues(s, voices) };
+  return { blob: new Blob([target.buffer], { type: "video/mp4" }), ext: "mp4", mime: "video/mp4", duration: total, fps, voiced: !!voices, cues: buildCues(s, voices) };
 }
 async function renderWebm(s, job) {
   s = withOutro(s);
   await ensureFonts();
   let voices = null;
   if (voiceOn()) ({ script: s, voices } = await prepareVoice(s));
-  s = withCues(s, voices);
+  s = withTimeline(s, voices);
+  await prepareFree(s);
   const total = totalDur(s);
   const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const c = canvas.getContext("2d");
   drawFrame(c, s, 0);
@@ -3970,7 +4567,7 @@ async function renderWebm(s, job) {
 }
 let fontsReady = null;
 function ensureFonts() {
-  if (!fontsReady) fontsReady = Promise.all(["600 50px", "700 36px", "800 82px"].map(f => document.fonts.load(`${f} "Be Vietnam Pro"`, "Ăâêôơư"))).catch(() => {}).then(() => document.fonts.ready);
+  if (!fontsReady) fontsReady = Promise.all(["600 50px", "700 36px", "800 82px"].map(f => document.fonts.load(`${f} "Be Vietnam Pro"`, "Ăâêôơư")).concat(["500 40px", "700 34px"].map(f => document.fonts.load(`${f} "JetBrains Mono"`, "Ăâêôơư")))).catch(() => {}).then(() => document.fonts.ready);
   return fontsReady;
 }
 
@@ -4149,6 +4746,7 @@ function renderEditor() {
         <button class="btn blue" data-act="review" ${cap.sample ? "" : "disabled"}>AI kiểm tra kỹ thuật</button>
         <button class="btn" data-act="narrate" ${cap.sample ? "" : "disabled"}>AI viết lời thuyết minh</button>
         <button class="btn" data-act="polish" ${cap.sample ? "" : "disabled"}>AI biên tập giọng văn</button>
+        <button class="btn" data-act="art-all" ${cap.sample ? "" : "disabled"} title="AI vẽ một hình riêng bằng HTML cho từng cảnh chưa có, hiện dần theo lời đọc">AI vẽ hình riêng</button>
         ${cap.voice ? `<button class="btn" data-act="voice-sync">Khớp thời lượng với giọng đọc</button>` : ""}
         <button class="btn" data-act="render" ${d.id ? "" : "disabled"}>Render clip này</button>
         <button class="btn blue" data-act="carousel" ${d.id ? "" : "disabled"}>Bộ ảnh (carousel)</button>
@@ -4192,7 +4790,7 @@ function renderSceneCard(sc, i, n, sel) {
     <div class="scene-grid">
       <label class="f"><span>Phần</span>${sel(p + ".part", [["", "Chưa gán"], ...Object.entries(PARTS)], sc.part || "", `data-rerender="1" id="ed-${i}-part"`)}</label>
       <label class="f"><span>Bố cục</span>${sel(p + ".layout", Object.entries(LAYOUTS), sc.layout, `data-rerender="1" id="ed-${i}-layout"`)}</label>
-      <label class="f"><span>Thời lượng (giây)</span><input type="number" step="0.1" min="1.2" max="12" data-f="${p}.duration" data-type="num" id="ed-${i}-dur" value="${sc.duration}"></label>
+      <label class="f"><span>Thời lượng (giây)</span><input type="number" step="0.1" min="1.2" max="${sc.layout === "free" ? 40 : 12}" data-f="${p}.duration" data-type="num" id="ed-${i}-dur" value="${sc.duration}"></label>
       <label class="f"><span>Nhấn mạnh</span>${sel(p + ".focus", actorOpts, sc.focus, `data-type="num" id="ed-${i}-focus"`)}</label>
       <label class="f"><span>Dấu ✓ / ✗</span>${sel(p + ".mark", markOpts, sc.mark ? `${sc.mark.index}:${sc.mark.type}` : "", `data-type="mark" id="ed-${i}-mark"`)}</label>
     </div>
@@ -4210,6 +4808,7 @@ function renderSceneCard(sc, i, n, sel) {
         <input type="text" data-f="${p}.steps.${k}" data-type="step" id="ed-${i}-s${k}-st" value="${esc(stepToText(st))}" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace"></div>`).join("")}</div>
       <div><button class="btn small" data-act="add-step" data-i="${i}" ${(sc.steps || []).length >= ARR_MAX_STEPS ? "disabled" : ""}>+ Bước</button></div></div>` : ""}
     ${SIMS[sc.layout] ? simEditor(sc, i, p) : ""}
+    ${artEditor(sc, i, p)}
     ${sc.layout === "code" ? `<label class="f"><span>Tên file hoặc tool (hiện trên thanh tiêu đề của khung code)</span><input type="text" data-f="${p}.codeTitle" id="ed-${i}-codetitle" value="${esc(sc.codeTitle || "")}" placeholder="ví dụ: nginx.conf, OrderService.ts, terminal"></label>
     <label class="f"><span>Code (tối đa ${CODE_MAX_LINES} dòng, mỗi dòng ${CODE_MAX_COLS} ký tự; gõ <code>!!</code> ở đầu dòng để tô sáng dòng quan trọng)</span><textarea rows="7" data-f="${p}.code" id="ed-${i}-code" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto">${esc(sc.code || "")}</textarea></label>` : ""}
     ${isCmp ? `<div class="scene-grid"><label class="f"><span>Nhãn cột trái</span><input type="text" data-f="${p}.left" id="ed-${i}-left" value="${esc(sc.left)}" placeholder="${sc.layout === "before-after" ? "TRƯỚC" : "A"}"></label><label class="f"><span>Nhãn cột phải</span><input type="text" data-f="${p}.right" id="ed-${i}-right" value="${esc(sc.right)}" placeholder="${sc.layout === "before-after" ? "SAU" : "B"}"></label></div>` : ""}
@@ -4290,13 +4889,13 @@ $("editor").addEventListener("click", async (e) => {
   else if (act === "up" && i > 0) { [d.scenes[i - 1], d.scenes[i]] = [d.scenes[i], d.scenes[i - 1]]; re(); }
   else if (act === "down" && i < d.scenes.length - 1) { [d.scenes[i + 1], d.scenes[i]] = [d.scenes[i], d.scenes[i + 1]]; re(); }
   else if (act === "add-actor") { d.scenes[i].actors.push({ icon: "server", label: "", side: "" }); re(); }
-  else if (act === "del-actor") { const sc = d.scenes[i]; sc.actors.splice(k, 1); sc.links = sc.links.filter(l => l.from !== k && l.to !== k).map(l => ({ ...l, from: l.from > k ? l.from - 1 : l.from, to: l.to > k ? l.to - 1 : l.to })); if (sc.focus === k) sc.focus = -1; else if (sc.focus > k) sc.focus--; if (sc.mark && sc.mark.index === k) sc.mark = null; else if (sc.mark && sc.mark.index > k) sc.mark.index--; re(); }
+  else if (act === "del-actor") { const sc = d.scenes[i]; sc.actors.splice(k, 1); sc.links = sc.links.filter(l => l.from !== k && l.to !== k).map(l => ({ ...l, from: l.from > k ? l.from - 1 : l.from, to: l.to > k ? l.to - 1 : l.to })); if (sc.focus === k) sc.focus = -1; else if (sc.focus > k) sc.focus--; if (sc.mark && sc.mark.index === k) sc.mark = null; else if (sc.mark && sc.mark.index > k) sc.mark.index--; delete sc.beats; re(); }
   else if (act === "add-link") { const sc = d.scenes[i]; sc.links.push({ from: 0, to: Math.min(1, sc.actors.length - 1), label: "" }); re(); }
-  else if (act === "del-link") { d.scenes[i].links.splice(k, 1); re(); }
+  else if (act === "del-link") { d.scenes[i].links.splice(k, 1); delete d.scenes[i].beats; re(); }
   else if (act === "add-step") { const sc = d.scenes[i]; sc.steps = sc.steps || []; const last = sc.steps[sc.steps.length - 1]; sc.steps.push(last ? { ...JSON.parse(JSON.stringify(last)), say: "" } : { say: "", ptr: {}, win: null, hi: [], dim: [], vars: [] }); re(); }
   else if (act === "del-step") { d.scenes[i].steps.splice(k, 1); re(); }
   else if (act === "sim-sample") { const def = SIMS[d.scenes[i].layout]; const list = (def && def.samples) || []; const cur = list.findIndex(x => JSON.stringify(x.steps) === JSON.stringify(d.scenes[i].steps)); const smp = list[(cur + 1) % Math.max(1, list.length)]; if (smp) { ["heading", "subtitle", "narration"].forEach(f => { if (smp[f] && !String(d.scenes[i][f] || "").trim()) d.scenes[i][f] = smp[f]; }); (def.fields || []).forEach(f => { if (smp[f] !== undefined) d.scenes[i][f] = JSON.parse(JSON.stringify(smp[f])); }); d.scenes[i].steps = JSON.parse(JSON.stringify(smp.steps || [])); re(); } }
-  else if (act === "preview-scene") { let acc = 0; for (let j = 0; j < i; j++) acc += +d.scenes[j].duration || 0; pv.seek(acc + 0.01); pv.play(); }
+  else if (act === "preview-scene") { pv.seekScene(i); pv.play(); }
   else if (act === "save") await saveDraft();
   else if (act === "speak") {
     const text = narrationText(d.scenes[i] || {}); if (!text) return;
@@ -4354,6 +4953,32 @@ $("editor").addEventListener("click", async (e) => {
     } catch (err) { toast(aiError(err), 5000); renderEditor(); }
     state.aiBusy = false;
   }
+  else if (act === "art-off") { delete d.scenes[i].html; re(); }
+  else if (act === "art-one" || act === "art-edit" || act === "art-all") {
+    if (!cap.sample || state.aiBusy) return;
+    const ask = act === "art-edit" ? String(($(`ed-${i}-artask`) || {}).value || "").trim().slice(0, 600) : "";
+    if (act === "art-edit" && !ask) { toast("Gõ điều bạn muốn sửa ở hình trước."); return; }
+    const s = normScript(d);
+    const list = act === "art-all" ? s.scenes.map((x, k) => artEligible(x) && !String(x.html || "").trim() ? k : -1).filter(k => k >= 0) : [i];
+    if (!list.length) { toast(s.scenes.some(freeOn) ? "Các cảnh hợp với hình riêng đều đã có hình. Muốn vẽ lại thì bấm “AI vẽ lại” ở từng cảnh." : "Chưa có cảnh nào hợp với hình riêng: cảnh cần lời thuyết minh từ 60 ký tự và không phải cảnh mở đầu, code hay mô phỏng.", 6000); return; }
+    const label = b.textContent; b.disabled = true; b.innerHTML = '<span class="spin"></span> Đang vẽ…'; state.aiBusy = true;
+    try {
+      if (act === "art-all") {
+        const r = await aiDrawScenes(s, list, (m) => { if (b.isConnected) b.innerHTML = `<span class="spin"></span> ${esc(m)}`; });
+        if (state.draft === d) {
+          r.out.forEach((a, k) => { if (d.scenes[k]) d.scenes[k].html = a.html; }); d.artDetails = r.details; markDirty(); renderEditor();
+          toast(r.out.size ? `Đã vẽ hình riêng cho ${r.out.size}/${list.length} cảnh.${r.failed.length ? ` Cảnh ${r.failed.map(k => k + 1).join(", ")} giữ bố cục mẫu${r.lastErr ? ` (${aiError(r.lastErr)})` : " vì hình chưa đạt"}.` : ""} Xem trước rồi bấm Lưu.` : (r.lastErr ? aiError(r.lastErr) : "AI vẽ chưa đạt cho cảnh nào. Thử lại một lần nữa."), 7000);
+        }
+      } else {
+        const a = await aiDrawScene(s, i, { ask, details: s.artDetails });
+        if (state.draft === d && d.scenes[i]) {
+          if (a.hard.length) { renderEditor(); toast(`AI vẽ chưa đạt (${a.hard[0]}). Hình cũ được giữ nguyên; thử lại hoặc mô tả rõ hơn.`, 7000); }
+          else { d.scenes[i].html = a.html; markDirty(); renderEditor(); pv.seekScene(i); pv.play(); toast((ask ? "Đã sửa hình." : "Đã vẽ hình riêng cho cảnh này.") + " Xem trước rồi bấm Lưu.", 5000); }
+        }
+      }
+    } catch (err) { toast(aiError(err), 5000); if (b.isConnected) { b.disabled = false; b.textContent = label; } }
+    state.aiBusy = false;
+  }
   else if (act === "carousel") { if (state.dirty) { const ok = await saveDraft(); if (!ok) return; } openCarousel(state.editingId); }
   else if (act === "render") { if (state.dirty) { const ok = await saveDraft(); if (!ok) return; } enqueue([state.editingId]); }
   else if (act === "delete") {
@@ -4378,26 +5003,29 @@ let speakAudio = null;
 /* ================= preview ================= */
 const pv = (() => {
   const canvas = $("pv"); const c = canvas.getContext("2d"); let t = 0, playing = false, last = 0, raf = 0;
-  const cur = () => { const d = state.draft || (state.editingId && state.scripts.get(state.editingId)); if (!d) return null; return withCues(withOutro(normScript(d)), null); };
-  function draw() {
+  const build = () => { const d = state.draft || (state.editingId && state.scripts.get(state.editingId)); if (!d) return null; return withTimeline(withOutro(normScript(d)), null); };
+  let prepared = null; // what the preview shows; rebuilt whenever something outside the playback loop asks for a redraw
+  const cur = () => prepared || (prepared = build());
+  function draw() { prepared = build(); paint(); }
+  function paint() {
     const s = cur(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
     if (!s) { drawBg(c, 0); c.font = `700 44px ${FONT}`; c.fillStyle = COL.muted; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("Chọn một kịch bản", 540, 960); $("pv-info").textContent = ""; $("pv-time").textContent = "0:00.0"; return; }
     const total = totalDur(s); if (t > total) t = total;
     drawFrame(c, s, t);
     $("pv-scrub").value = String(Math.round((t / total) * 1000));
-    $("pv-time").textContent = fmtT(t) + " / " + fmtT(total); $("pv-info").textContent = "1080×1920 · 30fps";
+    $("pv-time").textContent = fmtT(t) + " / " + fmtT(total); $("pv-info").textContent = "1080×1920";
   }
   function loop(now) {
     if (!playing) return; const s = cur(); if (!s) { stop(); return; }
     t += (now - last) / 1000; last = now; const total = totalDur(s);
-    if (t >= total) { t = total; draw(); stop(); return; }
-    draw(); raf = requestAnimationFrame(loop);
+    if (t >= total) { t = total; paint(); stop(); return; }
+    paint(); raf = requestAnimationFrame(loop);
   }
-  function play() { const s = cur(); if (!s) return; if (t >= totalDur(s) - 0.05) t = 0; playing = true; last = performance.now(); $("pv-play").textContent = "❚❚"; $("pv-play").setAttribute("aria-label", "Tạm dừng"); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
+  function play() { prepared = build(); const s = cur(); if (!s) return; if (t >= totalDur(s) - 0.05) t = 0; playing = true; last = performance.now(); $("pv-play").textContent = "❚❚"; $("pv-play").setAttribute("aria-label", "Tạm dừng"); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
   function stop() { playing = false; cancelAnimationFrame(raf); $("pv-play").textContent = "▶"; $("pv-play").setAttribute("aria-label", "Phát"); }
   $("pv-play").addEventListener("click", () => playing ? stop() : play());
-  $("pv-scrub").addEventListener("input", (e) => { const s = cur(); if (!s) return; stop(); t = (+e.target.value / 1000) * totalDur(s); draw(); });
-  return { draw, play, stop, seek(v) { t = v; draw(); }, reset() { stop(); const s = cur(); t = s ? Math.min(1.2, totalDur(s) * 0.3) : 0; draw(); } };
+  $("pv-scrub").addEventListener("input", (e) => { const s = cur(); if (!s) return; stop(); t = (+e.target.value / 1000) * totalDur(s); paint(); });
+  return { draw, play, stop, seekScene(i) { prepared = build(); const s = cur(); if (!s) return; t = totalDur({ scenes: s.scenes.slice(0, i) }) + 0.01; paint(); }, reset() { stop(); prepared = build(); const s = cur(); t = s ? Math.min(1.2, totalDur(s) * 0.3) : 0; paint(); } };
 })();
 const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
@@ -4616,13 +5244,16 @@ ${formatGuide(format)}
 - Cảnh layout "code" hiện một khung code thay cho các đối tượng (để "actors": [] và "links": []). "code": tối đa ${CODE_MAX_LINES - 1} dòng, mỗi dòng tối đa ${CODE_MAX_COLS - 4} ký tự (xuống dòng bằng \\n, thụt lề bằng 2 dấu cách); chỉ giữ những dòng cần để hiểu ý của cảnh. Đặt "!!" ở ĐẦU 1–3 dòng quan trọng nhất để tô sáng. "codeTitle": tên file hoặc tool, ví dụ "OrderService.ts", "nginx.conf", "terminal". Narration nói đoạn code LÀM GÌ và vì sao, không đọc từng ký tự. Mỗi cảnh code cần narration đủ dài (khoảng 100–160 ký tự) để người xem kịp đọc.` : ""}
 - "links": mũi tên [{"from": chỉ số, "to": chỉ số, "label": tối đa 2 từ}], chỉ số bắt đầu từ 0.
 - "focus": chỉ số đối tượng cần nhấn mạnh, hoặc -1. "mark": {"index": chỉ số, "type": "check"|"cross"} hoặc null.
+- "beats": làm HÌNH CHẠY THEO LỜI ĐỌC. Dùng cho cảnh có từ 2 đối tượng${canCode ? " và cảnh code" : ""}: [{"at": cụm 2–6 chữ chép NGUYÊN VĂN từ "narration" của chính cảnh đó, "focus": chỉ số đối tượng đang được nói tới, "link": chỉ số mũi tên vẽ ra lúc đó (tùy chọn)${canCode ? ', "lines": [số dòng code đang được giải thích, đếm từ 1] (chỉ cảnh code)' : ""}}]. 2–5 mục, đúng thứ tự xuất hiện trong lời đọc.${canArr ? " Cảnh mô phỏng không dùng." : ""}
+- Nhịp hình: cảnh đầu phải giữ chân người xem trong 3 giây (heading ngắn và sắc, có đối tượng minh họa). Tránh để hai cảnh liền nhau cùng một "layout", trừ cảnh code và cảnh mô phỏng.
 - "left"/"right": nhãn cột cho compare/before-after (tối đa 2 từ).
 
 Chỉ trả về JSON đúng dạng:
-{"title": "tiêu đề clip, ví dụ: Forward vs Reverse Proxy", "category": "một trong ${CATEGORIES.join("|")}", "hook": "câu hook: hậu quả của case, có con số", "metaphor": "case xuyên suốt clip: sản phẩm, thao tác, con số, hậu quả", "concept": "tên khái niệm kỹ thuật là lời giải của case", ${canArr ? '"sourceUrl": "link bài gốc nếu chắc chắn, không thì để trống", ' : ""}"scenes": [{"layout": "...", "duration": 2.5, "heading": "...", "part": "intro|body|outro", "subtitle": "...", "narration": "...", "actors": [{"icon": "...", "label": "...", "side": ""}], "links": [], "focus": -1, "mark": null, "left": "", "right": ""${canCode ? ', "code": "", "codeTitle": ""' : ""}${canArr ? ', "cells": [], "steps": []' : ""}}]}`;
+{"title": "tiêu đề clip, ví dụ: Forward vs Reverse Proxy", "category": "một trong ${CATEGORIES.join("|")}", "hook": "câu hook: hậu quả của case, có con số", "metaphor": "case xuyên suốt clip: sản phẩm, thao tác, con số, hậu quả", "concept": "tên khái niệm kỹ thuật là lời giải của case", ${canArr ? '"sourceUrl": "link bài gốc nếu chắc chắn, không thì để trống", ' : ""}"scenes": [{"layout": "...", "duration": 2.5, "heading": "...", "part": "intro|body|outro", "subtitle": "...", "narration": "...", "actors": [{"icon": "...", "label": "...", "side": ""}], "links": [], "focus": -1, "mark": null, "beats": [], "left": "", "right": ""${canCode ? ', "code": "", "codeTitle": ""' : ""}${canArr ? ', "cells": [], "steps": []' : ""}}]}`;
 }
 function reviewPrompt(sc, ctx) {
-  const { id, status, createdAt, createdBy, sample, reviewed, reviewNotes, sourceText, series, nextTeaser, ...body } = sc;
+  const { id, status, createdAt, createdBy, sample, reviewed, reviewNotes, sourceText, series, nextTeaser, artDetails, ...rest } = sc;
+  const body = { ...rest, scenes: rest.scenes.map(noArt) }; // pictures stay out of the prompt; keepArt puts them back
   const L = fmtLen(sc.format); const isCase = !!CASE_FORMATS[normFormat(sc.format) || DEFAULT_FORMAT];
   return `${styleFor(sc.format)}
 
@@ -4637,6 +5268,7 @@ ${isCase ? `2f. Case study: clip phải mở bằng case cụ thể có hậu qu
 2g. Cảnh layout "code": kiểm tra code đúng cú pháp, chạy được, tên lệnh, hàm và tham số có thật, các cảnh dùng cùng tên biến; dòng tô sáng ("!!" ở đầu dòng) đúng là dòng quan trọng; mỗi dòng tối đa ${CODE_MAX_COLS - 4} ký tự, tối đa ${CODE_MAX_LINES - 1} dòng. Giữ nguyên "code" và "codeTitle" nếu không có lỗi.
 2b. Độ đầy đủ: clip phải trình bày trọn vẹn phạm vi đã chọn trong ${L.secs} (${L.scenes} cảnh). Nếu thiếu bước hoặc ý quan trọng thì bổ sung cảnh; nếu có ý lặp hoặc độn thì cắt.
 3. Giữ đúng định dạng: heading tối đa 5 từ với 1 từ trong *dấu sao*; subtitle tiếng Việt tối đa 90 ký tự; icon chỉ trong: ${ICON_NAMES.join(", ")}; layout chỉ trong: ${["title", "flow", "hub", "compare", "before-after", "stack", "grid", "code", "array", ...SIM_NAMES].join(", ")}; chỉ số actor bắt đầu từ 0${sc.format === "algo" ? "" : "; tổng thời lượng không quá 90 giây"}.
+2i. Giữ trường "beats" của các cảnh. Khi sửa narration thì sửa "at" cho khớp NGUYÊN VĂN lời mới; "focus", "link" phải đúng chỉ số trong "actors", "links".
 2d. Tiêu chí chất lượng: kiểm tra từng tiêu chí trong phần TIÊU CHÍ CHẤT LƯỢNG ở trên (thuật ngữ được giải thích trước khi dùng, một case xuyên suốt, mỗi cảnh một ý, kết bài có thông điệp chính và giới hạn của giải pháp). Sửa chỗ nào chưa đạt.
 ${ctx ? "2e. Đây là một phần của series, chỉ được trình bày đúng phạm vi của phần này:\n" + ctx + "\n" : ""}${sourceText ? `4. Đối chiếu với BÀI VIẾT NGUỒN: kịch bản phải đúng với nội dung bài, không bỏ sót ý chính của bài, không thêm thông tin sai.
 
@@ -4649,7 +5281,8 @@ ${JSON.stringify(body)}
 Chỉ trả về JSON: {"issues": ["mô tả ngắn từng lỗi đã sửa, tiếng Việt; mảng rỗng nếu không có lỗi"], "script": {kịch bản đã sửa, cùng cấu trúc, mỗi cảnh có cả subtitle và narration, cảnh layout "code" giữ đủ "layout", "code", "codeTitle", cảnh mô phỏng giữ đủ "layout", dữ liệu của cảnh và "steps": title, category, hook, metaphor, concept, scenes}}`;
 }
 function narratePrompt(sc) {
-  const { id, status, createdAt, createdBy, sample, reviewed, reviewNotes, sourceText, series, nextTeaser, ...body } = sc;
+  const { id, status, createdAt, createdBy, sample, reviewed, reviewNotes, sourceText, series, nextTeaser, artDetails, ...rest } = sc;
+  const body = { ...rest, scenes: rest.scenes.map(noArt) }; // pictures stay out of the prompt; keepArt puts them back
   return `${STYLE_RULES}
 
 Kịch bản clip dưới đây có phụ đề ngắn cho từng cảnh. Hãy viết thêm "narration" (lời thuyết minh đọc bằng giọng nam) cho TỪNG cảnh.
@@ -4659,6 +5292,7 @@ Kịch bản clip dưới đây có phụ đề ngắn cho từng cảnh. Hãy v
 - Giữ cấu trúc 3 phần và ghi "part" cho từng cảnh: MỞ BÀI ("intro", 2 cảnh: hậu quả của case, rồi tái hiện case), THÂN BÀI ("body") chẩn đoán và giải thích cách chữa trên chính case, KẾT BÀI ("outro") chốt ý. Không viết câu mục lục "Trong clip này, mình sẽ...". Không viết lời kêu gọi follow: hệ thống tự thêm cảnh đó.
 - Tổng narration của cả clip không quá ${fmtChars(fmtLen(sc.format).max)} ký tự (${fmtLen(sc.format).secs}, chưa tính cảnh follow). Nếu clip quá dài thì gộp hoặc bỏ bớt cảnh ít giá trị nhất, đừng nén câu; nếu thiếu ý quan trọng thì thêm cảnh.
 - Phải đúng kỹ thuật; không bịa số liệu.
+- Cảnh có từ 2 đối tượng hoặc cảnh code: thêm "beats": [{"at": cụm chữ chép nguyên văn từ narration, "focus": chỉ số đối tượng, hoặc "lines": [số dòng code, đếm từ 1]}] để hình chạy theo lời đọc. Giữ "beats" đã có và sửa "at" cho khớp.
 ${sourceText ? `\nĐối chiếu với BÀI VIẾT NGUỒN:\n=== BÀI VIẾT NGUỒN ===\n${sourceText}\n=== HẾT BÀI VIẾT ===\n` : ""}
 Kịch bản hiện tại:
 ${JSON.stringify(body)}
@@ -4692,7 +5326,20 @@ async function aiPolish(script, ctx) {
 }
 // An AI pass that rewrites scenes must not lose the code of a code scene: when a returned scene has no code,
 // the code of the matching original scene (same position, or same heading if scenes were added or removed) is put back.
-function keepCode(orig, scenes) {
+function keepCode(orig, scenes) { return keepArt(orig, keepBeats(orig, keepRich(orig, scenes))); }
+// Beats an AI pass dropped are put back when their phrase is still in the rewritten narration.
+function keepBeats(orig, scenes) {
+  if (!Array.isArray(scenes)) return scenes;
+  const key = (h) => spokenText(h); const same = scenes.length === orig.scenes.length;
+  return scenes.map((y, i) => {
+    if (!y || typeof y !== "object" || (Array.isArray(y.beats) && y.beats.length)) return y;
+    const x = same ? orig.scenes[i] : orig.scenes.find(o => key(o.heading) && key(o.heading) === key(y.heading));
+    if (!x || !x.beats || (x.actors || []).length !== (y.actors || []).length) return y;
+    const beats = x.beats.filter(b => spokenText(y.narration).includes(spokenText(b.at)));
+    return beats.length ? { ...y, beats } : y;
+  });
+}
+function keepRich(orig, scenes) {
   const rich = (x) => (x.layout === "code" && x.code) || (isSim(x.layout) && (x.steps || []).length);
   const simData = (x) => Object.fromEntries(["cells", "steps", ...((SIMS[x.layout] || {}).fields || [])].filter(k => x[k] !== undefined).map(k => [k, x[k]]));
   const src = orig.scenes.filter(rich);
@@ -4714,6 +5361,221 @@ async function aiReview(script, ctx) {
   const fixed = r && r.script && Array.isArray(r.script.scenes) && r.script.scenes.length ? { ...r.script, scenes: keepCode(script, r.script.scenes) } : script;
   const issues = r && Array.isArray(r.issues) ? r.issues.filter(Boolean).map(String) : [];
   return { fixed, issues };
+}
+/* ---- AI-drawn pictures for scenes ----
+   After a script is written, the AI draws a picture of its own for each scene that suits one (see "free-form scenes"):
+   one request picks what to draw and the details the pictures share, then one request per scene writes the HTML.
+   Every picture is checked (fits the frame, text large enough, timed to words the narration really has); a picture
+   with problems gets one more try with the problems listed, and a scene whose picture still fails keeps its template. */
+const artAuto = () => state.settings.artAuto !== false;
+const ART_LAYOUTS = ["flow", "hub", "compare", "before-after", "stack", "grid", "free"];
+const artEligible = (sc) => ART_LAYOUTS.includes(sc.layout) && narrationText(sc).length >= 60;
+const AI_FATAL = ["rate_limited", "not_granted", "no_api_key", "bad_api_key", "permission_denied", "sampling_disabled", "cancelled"];
+const ART_GUIDE = `KHUNG VẼ
+- Hình nằm trong một khung rộng ${FREE.w}px, cao ${FREE.h}px, trên nền tối của clip (đừng tô nền cho cả khung). Tiêu đề cảnh nằm phía trên khung và phụ đề lời đọc nằm phía dưới khung, cả hai đã có sẵn: KHÔNG lặp lại tiêu đề, KHÔNG chép lời đọc vào hình.
+- Dùng gần hết khung: hình cao khoảng 600–760px và rộng đủ ${FREE.w}px. Hình vượt khung sẽ bị thu nhỏ cả khối, chữ sẽ khó đọc.
+- Người xem trên điện thoại: chữ nhỏ nhất 22px, chữ chính 26–34px, code và lệnh 24–28px, font-weight từ 500. Cả hình tối đa khoảng 60 từ.
+- Không dùng: script, animation, transition, @keyframes (hệ thống tự làm chuyển động), position:fixed, đơn vị vh/vw, ảnh hay font từ bên ngoài, thẻ img, button, input, iframe. SVG nội tuyến thì được. Không dùng emoji.
+
+MÀU VÀ KIỂU CÓ SẴN (dùng qua biến CSS)
+- var(--panel) nền thẻ tối, var(--panel2) nền thanh tiêu đề, var(--line) viền mảnh, var(--text) chữ sáng, var(--muted) chữ phụ, var(--ink) chữ tối đặt trên nền màu; màu nhấn: var(--cyan), var(--amber), var(--green), var(--red), var(--violet); var(--mono) là font cho code.
+- Class có sẵn: "card" (thẻ nền tối, viền mảnh, bo góc 22px), "mono", "muted", "pill".
+- CSS riêng viết trong MỘT thẻ style ở đầu, tên class ngắn. Font chữ mặc định là Be Vietnam Pro, giữ nguyên. Thẻ ngoài cùng nên là một div dùng display:flex; flex-direction:column; gap để xếp các khối từ trên xuống.
+
+VẼ GÌ
+- Vẽ ĐÚNG thứ lời đọc đang nói tới bằng hình quen mắt của dân dev: cửa sổ terminal, khung code, bảng dữ liệu có dòng thật, log, màn hình app hay trang web, request và response, hàng đợi có từng message, partition log của Kafka, commit graph của Git, biểu đồ cột hay đường, timeline... Tránh sơ đồ hộp nối mũi tên chung chung khi có cách vẽ cụ thể hơn.
+- Chi tiết cụ thể và đúng case: tên service, tên bảng và cột, mã đơn, số tiền, câu lệnh... lấy từ kịch bản và BẢNG CHI TIẾT DÙNG CHUNG, dùng thống nhất. Không bịa số liệu đo đạc. Code và lệnh phải thật, đúng cú pháp.
+- Một cảnh một ý: 3–6 khối chính, thoáng, có khoảng cách. Khi một giá trị ĐỔI trạng thái (ví dụ NULL thành đã gửi), vẽ nhãn mới đè lên chỗ cũ: position:absolute, nền đặc, gắn data-fx="stamp". Phần tử đã hiện thì KHÔNG biến mất, nên nhãn mới phải to bằng hoặc hơn nhãn cũ (cùng min-width, cùng chiều cao) để che kín nó.
+
+GẮN THẺ ĐỂ HÌNH CHẠY THEO LỜI ĐỌC (bắt buộc)
+- data-at="cụm 2–5 chữ chép NGUYÊN VĂN từ lời đọc của cảnh": phần tử chỉ hiện ra khi giọng đọc tới cụm đó. Cụm phải nằm gọn trong một câu, không chứa dấu câu, và chỉ có một lần trong lời đọc. data-at="+0.3" nghĩa là hiện sau phần tử có thẻ đứng ngay trước nó 0,3 giây (cho các dòng nối đuôi nhau).
+- Gắn cho 5–12 phần tử, theo đúng thứ tự lời đọc nhắc tới, rải đều từ câu đầu đến câu cuối: cứ 2–3 giây phải có thứ mới hiện ra, và câu đầu tiên của lời đọc phải có phần tử hiện ngay. Khung nền hay tiêu đề bảng có thể không gắn thẻ (có mặt từ đầu), nhưng nội dung chính thì phải hiện dần.
+- data-fx chọn kiểu hiện: "rise" (trồi lên, cho khối lớn), "pop" (bật ra, cho khối nhỏ), "left" hoặc "right" (trượt vào từ bên), "fade", "type" (gõ ra từ trái sang phải, cho MỘT dòng code hay lệnh; phần tử đó phải có display:block; width:fit-content; white-space:pre), "stamp" (đóng dấu xuống, cho kết quả hay nhãn trạng thái), "fly" kèm data-from="tên" (bay tới từ phần tử có data-id="tên", cho dữ liệu di chuyển: một dòng lệnh thành một dòng trong bảng, một message rơi vào hàng đợi).
+- Thêm "zoom" vào data-fx (ví dụ data-fx="stamp zoom") cho 1–2 chi tiết NHỎ quan trọng nhất của cảnh để máy quay tiến lại gần. Không zoom vào khối rộng hơn nửa khung. Lúc zoom, phần hình ở xa chi tiết đó trượt ra ngoài khung: đừng zoom khi người xem còn phải đọc một khối khác.
+- data-hi="cụm chữ trong lời đọc": khoanh sáng một phần tử đã có trên hình khi lời đọc nhắc tới nó lần nữa.
+- data-id="tên" (chữ thường không dấu, không khoảng trắng): đặt tên cho phần tử là đầu mũi tên hoặc điểm xuất phát của "fly".
+- MŨI TÊN: không tự vẽ bằng SVG hay ký tự. Đặt ở CUỐI HTML, ngoài mọi thẻ khác: <i data-link="tên-nguồn tên-đích" data-at="cụm chữ" data-label="nhãn ngắn" data-color="amber"></i>. Hệ thống vẽ mũi tên từ mép phần tử nguồn tới mép phần tử đích và cho gói tin chạy trên đó. Hai phần tử phải cách nhau ít nhất 80px để mũi tên và nhãn có chỗ. data-label tối đa 16 ký tự. data-color: cyan, amber, green, red, violet. Thêm thuộc tính data-dash cho đường trả về (ACK, response).
+
+VÍ DỤ CÚ PHÁP (một cảnh về cache; chỉ để thấy cách gắn thẻ, đừng chép bố cục hay nội dung):
+<style>.w{display:flex;flex-direction:column;gap:90px}.term{padding:22px 26px;font:500 27px/46px var(--mono)}.ln{display:block;width:fit-content;white-space:pre}.row{display:flex;justify-content:space-between}.box{position:relative;width:300px;padding:26px;font-size:30px;font-weight:800;text-align:center}.hit{position:absolute;right:-18px;top:-22px;padding:4px 16px;border-radius:12px;background:var(--green);color:var(--ink);font-size:24px}</style>
+<div class="w">
+  <div class="card term" data-at="mở trang cá nhân" data-fx="rise">
+    <span class="ln" data-at="+0.4" data-fx="type">GET /users/42</span>
+    <span class="ln" style="color:var(--green)" data-at="trả về ngay" data-fx="type">200 OK · 3 ms</span>
+  </div>
+  <div class="row">
+    <div class="card box" data-id="api" data-at="API nhận request" data-fx="left">API</div>
+    <div class="card box" data-id="cache" data-at="hỏi Redis trước" data-fx="right">Redis<b class="hit" data-at="đã có sẵn" data-fx="stamp zoom">HIT</b></div>
+  </div>
+</div>
+<i data-link="api cache" data-at="hỏi Redis trước" data-label="GET user:42"></i>
+<i data-link="cache api" data-at="trả về ngay" data-label="3 ms" data-color="green" data-dash></i>`;
+function artSceneBlock(script, i) {
+  const sc = script.scenes[i], n = script.scenes.length, say = (k) => script.scenes[k] ? narrationText(script.scenes[k]) : "";
+  const names = sc.actors.map(a => a.label).filter(Boolean);
+  const links = sc.links.map(l => `${(sc.actors[l.from] || {}).label || l.from} → ${(sc.actors[l.to] || {}).label || l.to}${l.label ? ` (${l.label})` : ""}`);
+  return `CLIP: "${script.title}". Case xuyên suốt: ${script.metaphor || "(không ghi)"}. Khái niệm: ${script.concept || script.topic || "(không ghi)"}.
+CẢNH CẦN VẼ (cảnh ${i + 1}/${n}):
+- Tiêu đề, đã hiện sẵn phía trên khung: ${String(sc.heading || "").replace(/\*/g, "")}
+- LỜI ĐỌC của cảnh (hình hiện dần theo đúng lời này; các cụm data-at chép từ đây): "${narrationText(sc)}"${names.length ? `
+- Ý hình ban đầu của biên kịch, chỉ để tham khảo, hãy vẽ cụ thể hơn: ${names.join(", ")}${links.length ? "; quan hệ: " + links.join("; ") : ""}` : ""}${sc.layout === "code" && sc.code ? `
+- Code của cảnh (nếu đưa vào hình thì giữ đúng từng ký tự, bỏ dấu "!!" ở đầu dòng):
+${sc.code}` : ""}
+MẠCH QUANH CẢNH NÀY: ${say(i - 1) ? `cảnh trước nói: "${say(i - 1)}"` : "đây là cảnh đầu có hình riêng"}${say(i + 1) && script.scenes[i + 1].layout !== "outro" ? `; cảnh sau nói: "${say(i + 1)}"` : ""}. Hình của cảnh này chỉ vẽ phần của nó.`;
+}
+const artDetailsBlock = (details) => details ? `BẢNG CHI TIẾT DÙNG CHUNG (mọi cảnh của clip dùng đúng các tên và con số này):\n${details}\n` : "";
+const ART_ROLE = `Bạn là ART DIRECTOR kiêm frontend developer của kênh CodeLens (clip dọc 9:16 giải thích công nghệ cho lập trình viên Việt Nam). Bạn vẽ HÌNH cho MỘT CẢNH của clip bằng HTML và SVG. Hình không phải slide chữ: đó là thứ người xem NHÌN trong lúc nghe lời đọc, và nó được dựng dần lên đúng theo lời đọc.`;
+const ART_OUT = `Chỉ trả về JSON: {"html": "toàn bộ HTML của hình: một thẻ style, rồi các khối, rồi các thẻ i data-link"}`;
+function artPlanPrompt(script, list) {
+  const scenes = script.scenes.map((sc, i) => ({ i, layout: sc.layout, heading: String(sc.heading || "").replace(/\*/g, ""), narration: narrationText(sc), actors: sc.actors.map(a => a.label).filter(Boolean), ...(sc.layout === "code" && sc.code ? { code: sc.code } : {}) })).filter(x => x.layout !== "outro");
+  return `Bạn là ART DIRECTOR của kênh CodeLens (clip dọc 9:16 giải thích công nghệ cho lập trình viên Việt Nam). Mỗi cảnh trong danh sách CẦN VẼ sẽ có một hình riêng bằng HTML, hiện dần theo lời đọc. Việc của bạn bây giờ là CHỌN HÌNH cho từng cảnh và chốt các chi tiết dùng chung, chưa viết HTML.
+
+Kịch bản: ${JSON.stringify({ title: script.title, case: script.metaphor, concept: script.concept, scenes })}
+CẦN VẼ: các cảnh số (trường "i") ${list.join(", ")}.
+
+Quy tắc:
+- Mỗi hình là thứ cụ thể của dân dev: cửa sổ terminal, khung code, bảng dữ liệu có dòng thật, log, màn hình app, request và response, hàng đợi có từng message, partition log, commit graph, biểu đồ, timeline... Chọn loại hình hợp với đúng điều lời đọc của cảnh đó nói. Tránh sơ đồ hộp nối mũi tên chung chung.
+- Hai cảnh liền nhau không dùng cùng một loại hình. Cảnh sau có thể vẽ tiếp trên thứ cảnh trước đã cho thấy (cùng bảng, cùng service) để mạch liền.
+- "idea": 1–2 câu, nói loại hình và những gì hiện ra lần lượt theo lời đọc.
+- "details": tối đa 10 dòng, mỗi dòng một chi tiết các cảnh phải dùng giống nhau: tên service, tên bảng và cột, mã đơn, số tiền, mốc giờ, câu lệnh... Lấy từ kịch bản; thứ kịch bản không ghi thì đặt một giá trị hợp lý.
+
+Chỉ trả về JSON: {"details": ["..."], "scenes": [{"i": số cảnh, "idea": "..."}]}`;
+}
+function artScenePrompt(script, i, o = {}) {
+  return `${ART_ROLE}
+
+${artSceneBlock(script, i)}
+${o.idea ? `HÌNH ĐÃ CHỌN cho cảnh này (bạn tự quyết bố cục và chi tiết): ${o.idea}\n` : ""}${artDetailsBlock(o.details)}
+${ART_GUIDE}
+
+${ART_OUT}`;
+}
+function artEditPrompt(script, i, html, ask, details) {
+  return `${ART_ROLE}
+
+Dưới đây là hình hiện tại của một cảnh. Hãy SỬA hình theo yêu cầu của người dùng; phần nào không được yêu cầu đổi thì giữ nguyên, kể cả các thẻ data-at.
+Yêu cầu: ${ask}
+
+${artSceneBlock(script, i)}
+${artDetailsBlock(details)}
+${ART_GUIDE}
+
+HTML hiện tại của hình:
+${html}
+
+${ART_OUT}`;
+}
+function artFixPrompt(script, i, html, problems, details) {
+  return `${ART_ROLE}
+
+Hình bạn vừa vẽ cho cảnh dưới đây chưa đạt. Hãy sửa đúng các lỗi này, giữ ý tưởng của hình, rồi trả lại TOÀN BỘ HTML:
+${problems.map(x => "- " + x).join("\n")}
+
+${artSceneBlock(script, i)}
+${artDetailsBlock(details)}
+${ART_GUIDE}
+
+HTML chưa đạt:
+${html}
+
+${ART_OUT}`;
+}
+// What is wrong with a scene's picture. hard: it cannot be used (the scene falls back to its template).
+// soft: it works but is weaker than it should be. Both lists are sent back to the AI as they are.
+async function artProblems(sc) {
+  const html = String(sc.html || ""); const a = await freeArtNow(html); const P = freeParse(html);
+  if (a.failed || P.bad) return { hard: ["HTML của hình không dựng được: kiểm tra thẻ đóng mở và CSS"], soft: [] };
+  const hard = a.problems.slice(), soft = []; const said = spokenText(narrationText(sc));
+  const pieces = P.ev.filter(e => !e.link), timed = P.ev.filter(e => e.at && !/^\+/.test(e.at));
+  const miss = said ? timed.filter(e => !said.includes(spokenText(e.at))) : [];
+  if (miss.length) (miss.length / timed.length > 0.4 ? hard : soft).push(`Các cụm data-at này không có nguyên văn trong lời đọc: ${miss.slice(0, 8).map(e => `"${e.at}"`).join(", ")}. Chép lại đúng từng chữ từ lời đọc`);
+  if (pieces.length < 4) soft.push(`Mới có ${pieces.length} phần tử gắn data-at: cần 5–12 để hình hiện dần theo lời đọc`);
+  P.ev.forEach(e => {
+    if (e.link && (!a.ids[e.a] || !a.ids[e.b])) soft.push(`Mũi tên data-link="${e.a} ${e.b}": không có phần tử nào mang data-id="${a.ids[e.a] ? e.b : e.a}"`);
+    if (!e.link && e.fx === "fly" && !a.ids[e.from]) soft.push(`data-fx="fly" cần data-from trỏ tới một data-id có thật${e.from ? ` ("${e.from}" không có)` : ""}`);
+  });
+  if (said && timed.length - miss.length >= 2) { // do the pieces arrive across the whole narration?
+    const pos = timed.filter(e => !miss.includes(e)).map(e => said.indexOf(spokenText(e.at)) / said.length);
+    if (Math.min(...pos) > 0.3) soft.push("Phần tử đầu tiên hiện ra quá muộn: câu đầu của lời đọc phải có thứ hiện ngay");
+    if (Math.max(...pos) < 0.55) soft.push("Nửa sau của lời đọc không có gì mới hiện ra: rải các data-at tới câu cuối");
+  }
+  if (a.info && a.ok && a.info.used < FREE.h * 0.55) soft.push(`Hình mới cao ${a.info.used}px trong khung cao ${FREE.h}px: dùng gần hết khung, chữ và khối to hơn`);
+  if (a.info && a.ok && a.info.k < 0.9) soft.push(`Hình quá khổ nên bị thu nhỏ còn ${Math.round(a.info.k * 100)}%: bớt nội dung để vừa khung ${FREE.w}×${FREE.h}px`);
+  return { hard, soft };
+}
+// Draws (or, with o.ask, edits) the picture of one scene. Returns { html, hard, soft }; hard not empty = unusable.
+async function aiDrawScene(script, i, o = {}) {
+  const sc = script.scenes[i]; const opts = aiOpts("image", "default");
+  const ask = async (prompt) => { const r = await sampleJsonRetry(prompt, opts, 2); const html = r && typeof r.html === "string" ? r.html.trim().slice(0, 24000) : ""; if (!html) throw { code: "invalid_json" }; return { html, ...(await artProblems({ ...sc, html })) }; };
+  let a = await ask(o.ask && String(sc.html || "").trim() ? artEditPrompt(script, i, sc.html, o.ask, o.details) : artScenePrompt(script, i, o));
+  if (a.hard.length || a.soft.length) {
+    try { const b = await ask(artFixPrompt(script, i, a.html, [...a.hard, ...a.soft], o.details)); if (!b.hard.length && (a.hard.length || b.soft.length <= a.soft.length)) a = b; }
+    catch (e) { if (e && AI_FATAL.includes(e.code) && a.hard.length) throw e; }
+  }
+  return a;
+}
+// Draws the pictures of the listed scenes. Returns { out: Map(scene index -> { html, soft }), details, failed, lastErr }.
+async function aiDrawScenes(script, list, onStatus = () => {}) {
+  script = normScript(script); const out = new Map(); let details = script.artDetails || ""; const ideas = {};
+  if (!list.length) return { out, details, failed: [], lastErr: null };
+  onStatus(`Claude đang chọn hình cho ${list.length} cảnh…`);
+  try {
+    const r = await sampleJsonRetry(artPlanPrompt(script, list), aiOpts("image", "default"), 2);
+    const lines = (Array.isArray(r && r.details) ? r.details : String((r && r.details) || "").split("\n")).map(x => String(x).replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean).slice(0, 10);
+    if (lines.length) details = lines.join("\n");
+    (Array.isArray(r && r.scenes) ? r.scenes : []).forEach(x => { if (x && list.includes(+x.i)) ideas[+x.i] = String(x.idea || "").slice(0, 500); });
+  } catch (e) { if (e && AI_FATAL.includes(e.code)) throw e; } // without a plan each scene still gets drawn, from its own narration
+  let done = 0, next = 0; const failed = []; let lastErr = null;
+  const status = () => onStatus(`Claude đang vẽ hình riêng: xong ${done}/${list.length} cảnh…`);
+  const worker = async () => {
+    while (next < list.length) {
+      const i = list[next++];
+      try { const a = await aiDrawScene(script, i, { idea: ideas[i], details }); if (a.hard.length) failed.push(i); else out.set(i, a); }
+      catch (e) { failed.push(i); lastErr = e; }
+      done++; status();
+    }
+  };
+  status(); await Promise.all(Array.from({ length: Math.min(LOCAL ? CAR_PARALLEL : 3, list.length) }, worker));
+  return { out, details, failed: failed.sort((x, y) => x - y), lastErr };
+}
+// An AI pass that rewrites scenes sees them without their pictures (see noArt); this puts the pictures back.
+const noArt = ({ html, ...x }) => x.layout === "free" ? { ...x, layout: "flow" } : x;
+function keepArt(orig, scenes) {
+  if (!Array.isArray(scenes) || !orig.scenes.some(freeOn)) return scenes;
+  const key = (h) => spokenText(h); const same = scenes.length === orig.scenes.length;
+  return scenes.map((y, i) => {
+    if (!y || typeof y !== "object") return y;
+    const x = same ? orig.scenes[i] : orig.scenes.find(o => key(o.heading) && key(o.heading) === key(y.heading));
+    if (!x || !freeOn(x)) return y;
+    return x.layout === "free" ? { ...y, layout: "free", html: x.html } : { ...y, html: x.html };
+  });
+}
+// The editor's line about a scene's picture: in use, or why not. Filled in after the editor is drawn (the check is async).
+let artInfoTimer = 0;
+function artInfoSoon() { clearTimeout(artInfoTimer); artInfoTimer = setTimeout(artInfoFill, 30); }
+async function artInfoFill() {
+  if (!state.draft) return; const s = normScript(state.draft);
+  for (const el of [...document.querySelectorAll("[data-artinfo]")]) {
+    const i = +el.dataset.artinfo, sc = s.scenes[i]; if (!sc || !String(sc.html || "").trim()) continue;
+    let p; try { p = await artProblems(sc); } catch (e) { continue; }
+    if (!el.isConnected) return; // the editor was redrawn meanwhile: its own call fills the new lines
+    const P = freeParse(sc.html), a = freeArt(sc.html), n = P.ev.filter(e => !e.link).length;
+    el.innerHTML = p.hard.length
+      ? `<b style="color:var(--orange)">Hình này không dùng được${sc.layout === "free" ? "" : ", clip sẽ dùng bố cục mẫu của cảnh"}.</b> ${esc(p.hard.join("; "))}.`
+      : `<b style="color:var(--ok)">Cảnh đang dùng hình riêng</b>: ${n} phần tử hiện dần, ${P.ev.length - n} mũi tên${a.info && a.info.k < 1 ? `, thu nhỏ còn ${Math.round(a.info.k * 100)}%` : ""}.${p.soft.length ? " Lưu ý: " + esc(p.soft.join("; ")) + "." : ""}`;
+  }
+}
+function artEditor(sc, i, p) {
+  if (!artLayout(sc.layout)) return "";
+  const has = !!String(sc.html || "").trim(), free = sc.layout === "free", ai = cap.sample ? "" : "disabled";
+  if (!has && !free) return `<div class="f"><span class="hint" style="font-weight:600">Hình vẽ riêng của cảnh</span><div class="row"><span class="hint">Cảnh này đang dùng bố cục mẫu.</span><span class="grow"></span><button class="btn small" data-act="art-one" data-i="${i}" ${ai}>AI vẽ hình riêng cho cảnh này</button></div></div>`;
+  const tags = `<span class="hint">Thẻ trong HTML: <code>data-at="cụm chữ trong lời đọc"</code> là lúc phần tử hiện ra, <code>data-fx="pop | rise | left | right | fade | type | stamp | fly"</code> là kiểu hiện (thêm <code>zoom</code> để máy quay tiến lại gần), <code>data-hi="cụm chữ"</code> là lúc phần tử được khoanh sáng, <code>&lt;i data-link="a b"&gt;</code> là mũi tên giữa hai phần tử có <code>data-id</code>.</span>`;
+  const box = `<textarea rows="${free ? 12 : 8}" data-f="${p}.html" id="ed-${i}-html" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto">${esc(sc.html || "")}</textarea>`;
+  if (has) artInfoSoon();
+  return `<div class="f"><span class="hint" style="font-weight:600">Hình vẽ riêng của cảnh (HTML và SVG, hiện dần theo lời đọc)</span>
+      <span class="hint" id="ed-${i}-artinfo" data-artinfo="${i}">${has ? "Đang kiểm tra hình…" : "Chưa có hình: bấm “AI vẽ hình”, hoặc dán HTML vào ô bên dưới."}</span>
+      <div class="row"><input type="text" id="ed-${i}-artask" placeholder="Sửa hình bằng lời, ví dụ: chữ to hơn, thêm bảng orders" style="flex:1;min-width:180px"><button class="btn small" data-act="art-edit" data-i="${i}" ${ai} ${has ? "" : "disabled"}>AI sửa hình</button><button class="btn small" data-act="art-one" data-i="${i}" ${ai}>${has ? "AI vẽ lại" : "AI vẽ hình"}</button>${free ? "" : `<button class="btn small ghost" data-act="art-off" data-i="${i}">Dùng bố cục mẫu</button>`}</div>
+      ${free ? tags + box : `<details><summary class="hint" style="cursor:pointer">Xem và sửa HTML của hình</summary><div class="f" style="margin-top:6px">${tags}${box}</div></details>`}</div>`;
 }
 function topicsPrompt(category, format) {
   const existing = [...state.scripts.values()].map(s => s.title).slice(0, 120).join("; ");
@@ -4861,7 +5723,7 @@ async function writeScripts({ topic, category, article, note, format, tier = "de
     catch (e) { plan = normPlan(null, topic); }
   }
   const n = plan.parts.length; const seriesId = n > 1 ? uid() : ""; const createdAt = new Date().toISOString();
-  const saved = []; let issuesTotal = 0, allReviewed = true;
+  const saved = []; let issuesTotal = 0, allReviewed = true, artTotal = 0, artFailed = 0;
   for (let i = 0; i < n; i++) {
     const part = plan.parts[i]; const ctx = n > 1 ? seriesContext(plan, i) : "";
     onStatus(n > 1 ? `Claude đang viết phần ${i + 1}/${n}: “${part.title}”…` : "Claude đang viết kịch bản…");
@@ -4879,6 +5741,14 @@ async function writeScripts({ topic, category, article, note, format, tier = "de
     onStatus(n > 1 ? `Đang biên tập giọng văn phần ${i + 1}/${n}…` : "Đang biên tập giọng văn cho tự nhiên…");
     let polished = false;
     try { const pz = await aiPolish(normScript(r), ctx); r = { ...r, scenes: pz.script.scenes }; polished = true; } catch (e) {}
+    if (artAuto()) { // last, because the pictures are timed to the final words
+      try {
+        const base = normScript({ ...r, format }); const list = base.scenes.map((x, k) => artEligible(x) ? k : -1).filter(k => k >= 0);
+        const art = await aiDrawScenes(base, list, (m) => onStatus(n > 1 ? `Phần ${i + 1}/${n}: ${m}` : m));
+        r = { ...r, scenes: base.scenes.map((x, k) => art.out.has(k) ? { ...x, html: art.out.get(k).html } : x), artDetails: art.details };
+        artTotal += art.out.size; artFailed += art.failed.length;
+      } catch (e) {}
+    }
     const cat = CATEGORIES.includes(category) ? category : (CATEGORIES.includes(r && r.category) ? r.category : undefined);
     const s = normScript({ ...r, topic: n > 1 ? plan.seriesTitle : (topic || (r && r.title)), category: cat, createdBy: "ai", status, createdAt, format,
       source: article ? "article" : "", sourceText: article || "", reviewed, reviewNotes: issues, polished,
@@ -4886,7 +5756,7 @@ async function writeScripts({ topic, category, article, note, format, tier = "de
       nextTeaser: i < n - 1 ? plan.parts[i + 1].teaser : "" });
     saved.push(await putScript(s));
   }
-  return { saved, issuesTotal, allReviewed, parts: n };
+  return { saved, issuesTotal, allReviewed, parts: n, artTotal, artFailed };
 }
 async function aiWrite(topic, category, sugIdx, format) {
   if (!cap.sample || state.aiBusy) return;
@@ -4896,7 +5766,7 @@ async function aiWrite(topic, category, sugIdx, format) {
     const saved = out.saved[0]; const reviewed = out.allReviewed; const issues = { length: out.issuesTotal };
     if (sugIdx !== undefined) { state.suggestions.splice(sugIdx, 1); renderSuggestions(); }
     $("ai-topic").value = "";
-    setAiBusy(false, (out.parts > 1 ? `Chủ đề này được chia thành series ${out.parts} phần. ` : "") + `Đã viết “${saved.title}”` + (reviewed ? (issues.length ? `, AI đã tự sửa ${issues.length} điểm kỹ thuật.` : ", AI đã kiểm tra và không thấy lỗi kỹ thuật.") : ". Chưa kiểm tra lại được, hãy bấm “AI kiểm tra kỹ thuật”.") + " Xem trước và sửa nếu cần.");
+    setAiBusy(false, (out.parts > 1 ? `Chủ đề này được chia thành series ${out.parts} phần. ` : "") + `Đã viết “${saved.title}”` + (reviewed ? (issues.length ? `, AI đã tự sửa ${issues.length} điểm kỹ thuật.` : ", AI đã kiểm tra và không thấy lỗi kỹ thuật.") : ". Chưa kiểm tra lại được, hãy bấm “AI kiểm tra kỹ thuật”.") + (out.artTotal || out.artFailed ? ` AI đã vẽ hình riêng cho ${out.artTotal} cảnh${out.artFailed ? `, ${out.artFailed} cảnh giữ bố cục mẫu` : ""}.` : "") + " Xem trước và sửa nếu cần.");
     state.editingId = saved.id; state.draft = clone(saved); state.dirty = false; renderEditor(); renderList(); pv.reset(); if (!running()) pv.play();
   } catch (err) { setAiBusy(false, aiError(err)); }
 }
@@ -5693,7 +6563,12 @@ $("btn-save-sched").addEventListener("click", async () => {
 });
 
 /* ================= captions + pronunciation settings ================= */
-function renderCaptionPanel() { $("b-enabled").checked = burnOn(); }
+function renderCaptionPanel() { $("b-enabled").checked = burnOn(); $("a-enabled").checked = artAuto(); }
+$("a-enabled").addEventListener("change", async () => {
+  const v = $("a-enabled").checked;
+  try { await saveLogoSettings({ artAuto: v }); if (!cap.db) state.settings.artAuto = v; $("a-msg").textContent = "Đã lưu."; setTimeout(() => $("a-msg").textContent = "", 2000); }
+  catch (e) { $("a-msg").textContent = "Không lưu được."; }
+});
 $("b-enabled").addEventListener("change", async () => {
   const v = $("b-enabled").checked;
   try { await saveLogoSettings({ burnCaptions: v }); if (!cap.db) state.settings.burnCaptions = v; $("b-msg").textContent = "Đã lưu."; setTimeout(() => $("b-msg").textContent = "", 2000); pv.draw(); }
@@ -5843,7 +6718,7 @@ $("imp-file").addEventListener("change", async (e) => {
 function renderLogoPanel() {
   const cv = $("logo-prev"); if (!cv) return; const c = cv.getContext("2d");
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = COL.bg; c.fillRect(0, 0, 540, 180);
-  c.setTransform(0.5, 0, 0, 0.5, 0, 0); drawBg(c, 0); drawChrome(c, { category: "NETWORK" }, 0, 10);
+  c.setTransform(0.5, 0, 0, 0.5, 0, -65); drawBg(c, 0); drawChrome(c, { category: "NETWORK" }, 0, 10);
   $("logo-left").checked = logoState.corner !== "right"; $("logo-right").checked = logoState.corner === "right";
   $("logo-remove").disabled = !logoState.img;
 }
@@ -5875,9 +6750,9 @@ $("logo-remove").addEventListener("click", async () => {
 
 /* ================= boot ================= */
 async function encInfo() {
-  const p = await pickEncoder();
+  const fast = await pickEncoder(CLIP_FPS); const p = fast.video ? fast : await pickEncoder();
   $("enc-info").textContent = p.fallback ? "Trình duyệt này không hỗ trợ WebCodecs: clip được ghi theo thời gian thực sang WebM, mỗi lần một clip. Dùng Chrome hoặc Edge để xuất MP4 nhanh hơn."
-    : p.video ? `Xuất MP4 1080×1920, 30 fps, video ${p.video.mux.toUpperCase()}${p.audio ? ", âm thanh " + p.audio.mux.toUpperCase() : ", không có âm thanh (trình duyệt không mã hóa được âm thanh)"}.` : "Trình duyệt này không xuất được video.";
+    : p.video ? `Xuất MP4 1080×1920, ${fast.video ? CLIP_FPS : FPS} fps, video ${p.video.mux.toUpperCase()}${p.audio ? ", âm thanh " + p.audio.mux.toUpperCase() : ", không có âm thanh (trình duyệt không mã hóa được âm thanh)"}.` : "Trình duyệt này không xuất được video.";
   if (p.fallback) $("q-conc").value = "1";
 }
 if (LOCAL) {
@@ -5889,6 +6764,6 @@ fillSelects(); renderLogoPanel(); renderList(); renderVoicePanel(); renderModelP
 ensureFonts().then(() => { pv.draw(); renderLogoPanel(); }); pv.draw();
 encInfo();
 initCaps();
-window.__codelens = { putScript, carStepHtml, carFastItems, carFastPrompt, carFastParse, carCaptionPrompt, carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withCues, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
+window.__codelens = { putScript, carStepHtml, carFastItems, carFastPrompt, carFastParse, carCaptionPrompt, carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withTimeline, sceneTimes, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
 })();
 </script>

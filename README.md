@@ -1,6 +1,6 @@
 # CodeLens
 
-Xưởng clip giải thích công nghệ cho developer Việt Nam. Claude viết kịch bản (từ chủ đề hoặc từ bài viết bạn đã research), bạn chỉnh sửa, rồi trình duyệt render clip motion graphics 2D dọc 9:16 (1080×1920, 30 fps) ra file MP4. Mỗi dạng clip có độ dài riêng, từ khoảng 30 giây (tin công nghệ) đến tối đa khoảng 80 giây, để luôn đăng được Reels.
+Xưởng clip giải thích công nghệ cho developer Việt Nam. Claude viết kịch bản (từ chủ đề hoặc từ bài viết bạn đã research), bạn chỉnh sửa, rồi trình duyệt render clip motion graphics 2D dọc 9:16 (1080×1920, 60 fps, hoặc 30 fps khi trình duyệt không mã hóa được 60) ra file MP4. Mỗi dạng clip có độ dài riêng, từ khoảng 30 giây (tin công nghệ) đến tối đa khoảng 80 giây, để luôn đăng được Reels.
 
 Có hai cách dùng:
 
@@ -244,9 +244,46 @@ Giọng tiếng Việt đọc từ tiếng Anh theo kiểu tiếng Việt ("cach
 - **AI gợi ý từ kịch bản đang mở** tìm các từ tiếng Anh chưa có trong từ điển và đề xuất cách đọc.
 - Sửa từ điển chỉ làm các câu có từ đó phải tạo lại giọng; các câu khác vẫn dùng bản đã lưu.
 
+### Chuyển động và bố cục
+
+- **Hình chạy theo lời đọc:** đối tượng đang được nói tới sáng lên, các đối tượng khác mờ đi, mũi tên vẽ ra đúng lúc và máy quay nghiêng nhẹ về phía đó. Mốc lấy từ trường `beats` của cảnh; không có thì dò tên đối tượng trong lời đọc; vẫn không có thì chia đều theo thời lượng. Cảnh mô phỏng giữ cách chạy theo từng bước.
+- **`beats` (không bắt buộc):** `[{"at": "ghi vào database", "focus": 1, "link": 0}]`. `at` là cụm chữ chép nguyên văn từ lời đọc, `focus` và `link` là chỉ số đối tượng và mũi tên (từ 0), cảnh code dùng `"lines": [3, 4]` (từ 1). Xóa đối tượng hay mũi tên trong trình soạn thì `beats` của cảnh đó bị bỏ.
+- **Màu nhấn (không bắt buộc):** trường `accent` của cảnh nhận `cyan`, `amber`, `emerald`, `violet`; để trống thì mở bài màu hổ phách, thân bài xanh lơ, kết bài xanh lục.
+- **Bớt lặp:** cảnh cùng bố cục xuất hiện lần sau sẽ đổi kiểu (hàng ngang, cột, zigzag; vòng tròn, quạt…), tiêu đề xen kẽ giữa căn giữa và căn trái.
+- **Vùng an toàn:** chữ và hình nằm trong khung cách trên 180 px, cách dưới 360 px, cách trái 72 px, cách phải 110 px, để nút và chú thích của Reels, Shorts, TikTok không che.
+- **Không có giọng đọc** (trên claude.ai, hoặc đã tắt): cảnh được kéo dài để lời không chạy quá khoảng 15 ký tự mỗi giây.
+
+### Hình vẽ riêng cho từng cảnh
+
+Các bố cục mẫu (luồng, trung tâm, so sánh…) dùng chung một kiểu hộp và mũi tên cho mọi chủ đề. Với **hình vẽ riêng**, AI thiết kế hình của từng cảnh theo đúng nội dung cảnh đó: cửa sổ terminal, khung code, bảng dữ liệu có dòng thật, partition log của Kafka, timeline… Hình hiện dần theo lời đọc.
+
+- **Khi AI viết kịch bản:** sau bước biên tập lời, AI vẽ hình cho các cảnh có bố cục luồng, trung tâm, so sánh, trước và sau, xếp tầng, lưới. Cảnh mở đầu, kết, code và mô phỏng thuật toán giữ nguyên. Tắt bước này ở tab **Lịch & logo → Hình vẽ riêng cho từng cảnh**.
+- **Với kịch bản đã có:** bấm **AI vẽ hình riêng** trong trình soạn.
+- **Từng cảnh:** gõ yêu cầu vào ô sửa hình bằng lời rồi bấm **AI sửa hình** (ví dụ "thêm cột sent_at vào bảng"), bấm **AI vẽ lại** để lấy hình khác, hoặc **Dùng bố cục mẫu** để bỏ hình riêng. HTML của hình nằm trong mục **Xem và sửa HTML của hình** và sửa tay được.
+- **Kiểm tra tự động:** mỗi hình được dựng thử ngay. Hình tràn khung, chữ nhỏ hơn 17 px, phần tử nằm ngoài khung, hoặc mốc `data-at` không có trong lời đọc thì AI được yêu cầu sửa một lần. Vẫn hỏng thì cảnh dùng bố cục mẫu.
+- **Bố cục mẫu luôn còn đó:** cảnh giữ nguyên đối tượng và mũi tên của bố cục mẫu. Khi lời đọc bị sửa nhiều đến mức hơn 40% số mốc không còn khớp, cảnh tự quay về bố cục mẫu cho tới khi hình được vẽ lại. Lúc render, cảnh nào quay về bố cục mẫu được ghi trong ghi chú của bản render.
+- **Thời gian và chi phí:** một kịch bản 10 cảnh cần thêm khoảng 2 đến 3 phút và 8 đến 15 yêu cầu AI (một yêu cầu chọn ý tưởng chung, mỗi cảnh một yêu cầu vẽ, cộng một yêu cầu sửa nếu hình chưa đạt). Model chọn ở **Model AI → Thiết kế bộ ảnh (carousel) và hình vẽ riêng của cảnh**.
+
+Giới hạn: các phần tử chỉ xuất hiện, di chuyển, phóng to và được khoanh sáng theo khối; phần tử đã hiện thì không biến mất. Máy quay chỉ tiến lại gần một chi tiết ở mức nhẹ (tối đa 1,16 lần) để chữ không bị cắt ở hai mép; phần trên cùng và dưới cùng của hình có thể mờ đi trong lúc đó.
+
+Hình là HTML và SVG đặt trong trường `html` của cảnh. HTML không chứa script; chỉ có thẻ đánh dấu để CodeLens biết lúc nào làm gì:
+
+| Thẻ | Ý nghĩa |
+|---|---|
+| `data-at="cụm chữ trong lời đọc"` | Phần tử hiện ra khi giọng đọc tới cụm chữ đó. `data-at="+0.4"` là 0,4 giây sau phần tử có thẻ đứng trước. `data-delay="0.5"` lùi thêm 0,5 giây. |
+| `data-fx="pop \| rise \| left \| right \| fade \| type \| stamp \| fly"` | Kiểu hiện ra. Thêm `zoom` để máy quay tiến lại gần, `wide` để lùi ra toàn cảnh, `shake` để rung. |
+| `data-from="tên"` | Dùng với `fly`: phần tử bay tới từ phần tử có `data-id="tên"`. |
+| `data-hi="cụm chữ"` | Phần tử được khoanh sáng khi giọng đọc tới cụm chữ đó. |
+| `data-id="tên"` | Đặt tên để mũi tên và `fly` trỏ tới. |
+| `<i data-link="a b" data-at="…" data-label="…" data-color="green" data-dash></i>` | Mũi tên từ `a` tới `b`, có gói tin chạy dọc theo. Màu: `cyan`, `amber`, `green`, `violet`, `red`. |
+
+Hình nằm trong khung 898 × 786 px dưới tiêu đề; nếu tràn thì được thu nhỏ cho vừa. HTML đi qua cùng bộ lọc với bộ ảnh (bỏ script và tài nguyên bên ngoài). Mỗi phần tử có thẻ được vẽ thành một ảnh riêng rồi chuyển động trên canvas; không có đoạn mã nào do AI viết được chạy.
+
+Bố cục **Tự do** (`"layout": "free"`) là cảnh chỉ có hình vẽ riêng, không có bố cục mẫu dự phòng. Ví dụ viết tay: `examples/free-scene-outbox.json` (Outbox Pattern, một cảnh).
+
 ### Phụ đề trên video
 
-Facebook Reels không hỗ trợ tải phụ đề hay tự tạo phụ đề, nên CodeLens in lời thuyết minh thẳng vào video (bật/tắt ở **Lịch & logo → Phụ đề trên video**, mặc định bật). Lời thuyết minh chạy trong ô dưới cùng, mỗi lần một câu, khớp với giọng đọc; câu nhấn mạnh của cảnh chuyển lên dưới tiêu đề.
+Facebook Reels không hỗ trợ tải phụ đề hay tự tạo phụ đề, nên CodeLens in lời thuyết minh thẳng vào video (bật/tắt ở **Lịch & logo → Phụ đề trên video**, mặc định bật). Lời thuyết minh chạy trong ô dưới cùng, mỗi lần một câu, khớp với giọng đọc, từ đang đọc được tô màu; câu nhấn mạnh của cảnh chuyển lên dưới tiêu đề.
 
 Nếu render báo "Không tạo được giọng đọc":
 
