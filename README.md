@@ -40,6 +40,14 @@ Cần [Node.js](https://nodejs.org) 20 trở lên và Chrome hoặc Edge bản m
 
 Mỗi lần gọi Claude, cửa sổ chạy server in ra model và số token đầu vào, đầu ra, để bạn theo dõi chi phí.
 
+## Không làm lại việc đã làm
+
+**Chủ đề đã làm.** Mỗi kịch bản để lại một dòng trong danh sách “Chủ đề đã làm” (tab Lịch tự động, bộ `topics` trong kho dữ liệu). Danh sách này tách khỏi kịch bản: xóa kịch bản, xóa clip, hay xóa sạch cả hai thì chủ đề vẫn còn đó, và Claude (tác vụ theo lịch, nút gợi ý chủ đề, lúc viết kịch bản) không viết lại chủ đề đó. Muốn một chủ đề được viết lại thì bấm **Quên** ở dòng của nó; nút chỉ hiện khi kịch bản và clip của chủ đề đã không còn.
+
+**Clip đã render.** Trang chỉ tự render kịch bản chưa có clip. Kịch bản đã có clip trong thư viện mà vẫn mang trạng thái “chờ render” (tab bị đóng giữa chừng, lần ghi trạng thái bị lỗi) sẽ được trả về “đã render” thay vì render lần nữa. Muốn render lại một kịch bản đã có clip, bạn phải tự bấm **Render clip này** hoặc **Render đã chọn**; yêu cầu đó được ghi lại nên nếu tab đóng giữa chừng, lần mở sau vẫn làm tiếp.
+
+**Nhiều tab, nhiều thiết bị.** Khi một tab bắt đầu render, nó đánh dấu kịch bản bằng mã của tab. Tab khác thấy dấu còn mới (dưới 8 phút) thì bỏ qua kịch bản đó, và hàng đợi ghi “Bỏ qua” kèm lý do. Dấu cũ hơn 8 phút được coi là của một tab đã đóng, nên lần mở sau sẽ nhận lại việc.
+
 ## Cấu hình (`.env`)
 
 | Biến | Mặc định | Ý nghĩa |

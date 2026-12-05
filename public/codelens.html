@@ -283,6 +283,11 @@ a.btn { text-decoration: none; color: inherit; }
       <label class="f"><span>Số kịch bản mỗi lần</span><input type="number" id="sch-count" min="1" max="10" value="5" style="width:90px"></label>
       <div class="f"><span class="hint" style="font-weight:600">Lĩnh vực ưu tiên</span><div class="cats" id="sch-cats"></div></div>
       <p class="hint" id="sch-note">Muốn đổi giờ chạy của tác vụ Claude, hãy nhắn Claude trong cuộc trò chuyện.</p>
+      <details id="sch-topics" class="f">
+        <summary class="hint" style="cursor:pointer;font-weight:600">Chủ đề đã làm: <span id="sch-topics-n">0</span></summary>
+        <p class="hint">Claude không viết lại các chủ đề này, kể cả khi kịch bản và clip đã bị xóa. Bấm “Quên” nếu bạn muốn một chủ đề được viết lại.</p>
+        <div id="sch-topics-list" style="max-height:280px;overflow:auto"></div>
+      </details>
     </div>
     <div class="panel">
       <h2>Render trên trang này</h2>
@@ -2372,6 +2377,7 @@ function normScript(s) {
     sourceUrl: /^https?:\/\//.test(String(s.sourceUrl || "")) ? String(s.sourceUrl).slice(0, 400) : "",
     scenes: scenes.length ? scenes : [normScene({ layout: "title", heading: s.title || "CHỦ ĐỀ MỚI", subtitle: "Phụ đề tiếng Việt ở đây" })],
     status: STATUS_LABEL[s.status] ? s.status : "draft",
+    queuedAt: String(s.queuedAt || "").slice(0, 30), renderBy: String(s.renderBy || "").slice(0, 30), renderAt: String(s.renderAt || "").slice(0, 30),
     createdBy: s.createdBy === "ai" ? "ai" : "user",
     sample: !!s.sample,
     createdAt: s.createdAt || new Date().toISOString(),
@@ -4577,10 +4583,10 @@ function ensureFonts() {
 /* ================= capabilities & data ================= */
 const cap = { db: null, sample: null, assets: null, downloads: null, user: null, voice: null };
 const state = {
-  scripts: new Map(), clips: new Map(), settings: defaultSettings(),
+  scripts: new Map(), clips: new Map(), topics: new Map(), settings: defaultSettings(),
   selected: new Set(), editingId: null, draft: null, dirty: false,
   jobs: [], tab: "scripts", filterCat: "all", filterStatus: "all", suggestions: [],
-  aiBusy: false, loaded: { scripts: false, settings: false }, localMode: false, sessionBlobs: new Map(),
+  aiBusy: false, loaded: { scripts: false, settings: false, clips: false, topics: false }, localMode: false, sessionBlobs: new Map(),
 };
 function defaultSettings() { return { outroEnabled: true, outro: { heading: "", subtitle: "", narration: "" }, models: { light: "", write: "", review: "", image: "" }, voiceEnabled: true, voice: "", voiceRate: "+10%", enabled: true, count: 5, categories: CATEGORIES.slice(), autoRenderOnOpen: true, timerEnabled: false, renderTime: "08:00", concurrency: 2, claudeTaskLabel: "", lastClaudeRun: "", logoAssetId: "", logoCorner: "left" }; }
 const uid = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -4603,11 +4609,15 @@ async function initCaps() {
     const m = new Map(); snap.docs.forEach(d => { const v = d.data(); if (v) m.set(d.id, { ...normScript(v), id: d.id }); });
     state.scripts = m; state.loaded.scripts = true;
     if (state.editingId && !state.dirty) { const s = m.get(state.editingId); if (s) { state.draft = clone(s); renderEditor(); } }
-    renderList(); maybeAutoRender();
+    renderList(); maybeAutoRender(); rememberTopics();
   }, (e) => banner("Không đọc được kịch bản: " + (e && e.message || "lỗi không rõ"), true));
   db.collection("clips").onSnapshot((snap) => {
     const m = new Map(); snap.docs.forEach(d => { const v = d.data(); if (v) m.set(d.id, { ...v, id: d.id }); });
-    state.clips = m; renderLibrary();
+    state.clips = m; state.loaded.clips = true; renderLibrary(); maybeAutoRender(); rememberTopics(); renderTopics();
+  }, () => { state.loaded.clips = true; maybeAutoRender(); });
+  db.collection("topics").onSnapshot((snap) => {
+    const m = new Map(); snap.docs.forEach(d => { const v = d.data(); if (v && v.title) m.set(d.id, { ...v, id: d.id }); });
+    state.topics = m; state.loaded.topics = true; rememberTopics(); renderTopics();
   }, () => {});
   db.doc("settings/schedule").onSnapshot((snap) => {
     state.settings = { ...defaultSettings(), ...(snap.exists ? snap.data() : {}) }; state.loaded.settings = true;
@@ -4616,7 +4626,7 @@ async function initCaps() {
     renderSchedule(); renderLogoPanel(); renderVoicePanel(); renderModelPanel(); renderOutroPanel(); renderCaptionPanel(); renderDictPanel(); $("q-conc").value = String(state.settings.concurrency || 2); maybeAutoRender(); pv.draw();
   }, () => { state.loaded.settings = true; });
 }
-function goLocal(msg) { state.localMode = true; state.loaded.scripts = state.loaded.settings = true; banner(msg, true); renderList(); renderSchedule(); }
+function goLocal(msg) { state.localMode = true; state.loaded.scripts = state.loaded.settings = state.loaded.clips = true; banner(msg, true); renderList(); renderSchedule(); }
 function banner(msg, warn) { const b = $("banners"); b.innerHTML = `<div class="banner${warn ? " warn" : ""}">${esc(msg)}</div>`; }
 function toast(msg, ms = 3200) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, ms); }
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -5218,7 +5228,7 @@ ${ALGO_SOURCES}
 }
 function scriptPrompt(topic, category, article, note, ctx, format) {
   const L = fmtLen(format); const isCase = !!CASE_FORMATS[normFormat(format) || DEFAULT_FORMAT]; const canCode = !!CODE_FORMATS[normFormat(format) || DEFAULT_FORMAT]; const canArr = !!ARRAY_FORMATS[normFormat(format) || DEFAULT_FORMAT];
-  const existing = [...state.scripts.values()].map(s => s.title).slice(0, 80).join("; ");
+  const existing = coveredTitles(100).join("; ");
   const head = article
     ? `Viết kịch bản cho clip dọc 9:16 dựa trên BÀI VIẾT NGUỒN bên dưới${topic ? ` (tiêu đề mong muốn: "${topic}")` : ""}${category && category !== "auto" && category !== "all" ? ` (lĩnh vực ${category})` : ""}.
 Bài viết là nguồn chính: chắt lọc những ý hay và quan trọng nhất của bài, giữ đúng nội dung và thuật ngữ của bài. Không thêm thông tin không có trong bài, trừ kiến thức kỹ thuật nền tảng chắc chắn cần để hiểu. Nếu bài có chỗ sai rõ ràng về kỹ thuật thì sửa theo kiến thức chuẩn.${note ? `\nYêu cầu thêm của người dùng: ${note}` : ""}
@@ -5581,7 +5591,7 @@ function artEditor(sc, i, p) {
       ${free ? tags + box : `<details><summary class="hint" style="cursor:pointer">Xem và sửa HTML của hình</summary><div class="f" style="margin-top:6px">${tags}${box}</div></details>`}</div>`;
 }
 function topicsPrompt(category, format) {
-  const existing = [...state.scripts.values()].map(s => s.title).slice(0, 120).join("; ");
+  const existing = coveredTitles(160).join("; ");
   const scope = category && category !== "all" ? ` trong lĩnh vực ${category}` : ", trải đều các lĩnh vực " + CATEGORIES.join(", ");
   const areas = `AI agent & tool calling, MCP, RAG, vector search, prompt caching, LLM evals; Kubernetes, autoscaling, service mesh, observability; OAuth 2.0/OIDC, JWT, passkeys; rate limiting, idempotency key, outbox pattern, CDC, saga; isolation level & MVCC, sharding, replication lag, N+1 query, connection pool; HTTP/3 & QUIC, CDN, cache stampede, WebSocket vs SSE; hydration, Core Web Vitals; circuit breaker, backpressure, consistent hashing, CAP/PACELC, event-driven`;
   const T = {
@@ -5795,14 +5805,79 @@ async function aiFromArticle() {
   }
 }
 
+/* ================= topic memory ================= */
+// Every case the channel has covered, kept apart from the scripts: deleting a script (or all of them) must not make
+// the scheduled writer cover the same case again. One small doc per script in "topics"; nothing deletes it but "Quên".
+const nowIso = () => new Date().toISOString();
+const topicTried = new Set();
+function rememberTopics() {
+  if (!cap.db || !state.loaded.scripts || !state.loaded.topics) return;
+  const put = (id, t) => {
+    const k = id + "|" + t.title; if (topicTried.has(k)) return; topicTried.add(k);
+    const cur = state.topics.get(id); if (cur && cur.title === t.title) return;
+    cap.db.doc("topics/" + id).set(t).catch(() => {});
+  };
+  for (const s of state.scripts.values()) if (!s.sample) put(s.id, { title: s.title, concept: s.concept || "", category: s.category || "", format: s.format || "", at: s.createdAt || nowIso() });
+  if (state.loaded.clips) for (const c of state.clips.values()) if (c.scriptId && c.title && !state.scripts.has(c.scriptId) && !state.topics.has(c.scriptId)) put(c.scriptId, { title: c.title, concept: "", category: c.category || "", format: "", at: c.renderedAt || nowIso() });
+}
+// Titles the AI must not repeat: scripts, clips, and remembered topics whose script is gone. Newest first.
+function coveredTitles(max = 160) {
+  const seen = new Set(), out = [];
+  const add = (title, concept, at) => {
+    const t = String(title || "").trim(); const k = t.toLowerCase(); if (!t || seen.has(k)) return; seen.add(k);
+    out.push({ t: concept && !k.includes(String(concept).toLowerCase()) ? `${t} (${concept})` : t, at: String(at || "") });
+  };
+  for (const s of state.scripts.values()) add(s.title, s.concept, s.createdAt);
+  for (const x of state.topics.values()) add(x.title, x.concept, x.at);
+  for (const c of state.clips.values()) add(c.title, "", c.renderedAt);
+  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, max).map(x => x.t);
+}
+function renderTopics() {
+  const box = $("sch-topics-list"); if (!box) return;
+  const list = [...state.topics.values()].sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  $("sch-topics-n").textContent = list.length;
+  const hasClip = new Set([...state.clips.values()].map(c => c.scriptId));
+  box.innerHTML = list.length ? list.map(t => {
+    const kept = state.scripts.has(t.id) ? "còn kịch bản" : hasClip.has(t.id) ? "còn clip" : "";
+    return `<div class="row" style="justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line)"><span>${esc(t.title)}${t.concept && !t.title.toLowerCase().includes(String(t.concept).toLowerCase()) ? ` <span class="hint">(${esc(t.concept)})</span>` : ""} <span class="hint">· ${esc(fmtDate(t.at))}</span></span>${kept ? `<span class="hint" style="white-space:nowrap">${kept}</span>` : `<button class="btn small ghost" data-forget="${esc(t.id)}">Quên</button>`}</div>`;
+  }).join("") : `<p class="hint">Chưa có chủ đề nào được ghi nhớ.</p>`;
+}
+$("sch-topics-list").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-forget]"); if (!b || !cap.db) return;
+  b.disabled = true; try { await cap.db.doc("topics/" + b.dataset.forget).delete(); } catch (err) { b.disabled = false; toast("Không xóa được: " + (err.message || err.code)); }
+});
+
 /* ================= queue ================= */
-function enqueue(ids) {
-  let added = 0;
+const TAB_ID = uid();
+const RENDER_FRESH_MS = 8 * 60 * 1000;
+function lastClipAt(id) { let t = ""; for (const c of state.clips.values()) if (c.scriptId === id && String(c.renderedAt || "") > t) t = String(c.renderedAt); return t; }
+// A script that already has a clip is rendered again only when someone asked for that after the clip was made.
+function wantsRender(s) { const t = lastClipAt(s.id); return !t || (!!s.queuedAt && s.queuedAt > t); }
+// Another tab or device started this render a moment ago and is presumably still at it.
+function renderingElsewhere(s) { return s.status === "rendering" && !!s.renderBy && s.renderBy !== TAB_ID && Date.now() - (Date.parse(s.renderAt) || 0) < RENDER_FRESH_MS; }
+const restStatus = (id) => lastClipAt(id) ? "done" : "queued";
+// Scripts waiting for a render. One left "queued" or "rendering" although its clip exists goes back to "done";
+// one left "rendering" by a tab that is gone goes back to the queue.
+function pendingIds() {
+  const ids = [];
+  for (const s of state.scripts.values()) {
+    if (s.status !== "queued" && s.status !== "rendering") continue;
+    if (renderingElsewhere(s) || state.jobs.some(j => j.scriptId === s.id && (j.status === "waiting" || j.status === "running"))) continue;
+    if (!wantsRender(s)) { s.status = "done"; patchScript(s.id, { status: "done" }); continue; }
+    if (s.status === "rendering") { s.status = "queued"; patchScript(s.id, { status: "queued" }); }
+    ids.push(s.id);
+  }
+  return ids;
+}
+// auto: the page picked these up by itself. Otherwise a person asked, and the script renders even if it has a clip.
+function enqueue(ids, { auto = false } = {}) {
+  let added = 0; const at = nowIso();
   for (const id of ids) {
     const s = state.scripts.get(id); if (!s) continue;
     if (state.jobs.some(j => j.scriptId === id && (j.status === "waiting" || j.status === "running"))) continue;
-    state.jobs.push({ id: uid(), scriptId: id, title: s.title, status: "waiting", progress: 0, error: "", result: null });
-    if (s.status !== "queued") patchScript(id, { status: "queued" });
+    state.jobs.push({ id: uid(), scriptId: id, title: s.title, status: "waiting", progress: 0, error: "", result: null, asked: auto ? "" : at });
+    if (!auto) { s.status = "queued"; s.queuedAt = at; patchScript(id, { status: "queued", queuedAt: at }); }
+    else if (s.status !== "queued") { s.status = "queued"; patchScript(id, { status: "queued" }); }
     added++;
   }
   if (added) { toast(`Đã thêm ${added} clip vào hàng đợi render.`); renderJobs(); pump(); }
@@ -5818,7 +5893,18 @@ async function runJob(job) {
   const s = state.scripts.get(job.scriptId);
   if (!s) { job.status = "failed"; job.error = "Kịch bản đã bị xóa."; renderJobs(); return; }
   job.status = "running"; job.progress = 0; renderJobs();
-  patchScript(job.scriptId, { status: "rendering" });
+  const skip = (why) => { job.status = "skipped"; job.note = why; renderJobs(); setTimeout(pump, 0); };
+  // Another tab may have finished or started this script since it was queued here.
+  if (job.asked ? lastClipAt(s.id) > job.asked : !wantsRender(s)) { if (s.status !== "done") patchScript(s.id, { status: "done" }); return skip("Đã có clip trong thư viện nên không render lại."); }
+  if (renderingElsewhere(s)) return skip("Đang được render ở một tab hoặc thiết bị khác.");
+  const at = nowIso(); s.status = "rendering"; s.renderBy = TAB_ID; s.renderAt = at;
+  await patchScript(job.scriptId, { status: "rendering", renderBy: TAB_ID, renderAt: at });
+  if (cap.db) { // two tabs opened together both get here: the one whose mark is overwritten steps back
+    await new Promise(r => setTimeout(r, 900 + Math.random() * 900));
+    const cur = state.scripts.get(job.scriptId);
+    if (cur && renderingElsewhere(cur)) return skip("Đang được render ở một tab hoặc thiết bị khác.");
+    if (job.cancelled) { job.status = "cancelled"; patchScript(job.scriptId, { status: restStatus(job.scriptId) }); renderJobs(); setTimeout(pump, 0); return; }
+  }
   const snapshot = normScript(s);
   try {
     const r = await renderMp4(snapshot, job);
@@ -5837,42 +5923,41 @@ async function runJob(job) {
     patchScript(job.scriptId, { status: "done" });
   } catch (err) {
     job.status = job.cancelled ? "cancelled" : "failed"; job.error = (err && err.message) || String(err);
-    patchScript(job.scriptId, { status: job.cancelled ? "queued" : "failed" });
+    patchScript(job.scriptId, { status: job.cancelled ? restStatus(job.scriptId) : "failed" });
   }
   renderJobs(); pump();
 }
 let progressRaf = 0;
 function onJobProgress() { if (progressRaf) return; progressRaf = requestAnimationFrame(() => { progressRaf = 0; renderJobs(); }); }
-const JOB_LABEL = { waiting: "Đang chờ", running: "Đang render", done: "Xong", failed: "Lỗi", cancelled: "Đã hủy" };
+const JOB_LABEL = { waiting: "Đang chờ", running: "Đang render", done: "Xong", failed: "Lỗi", cancelled: "Đã hủy", skipped: "Bỏ qua" };
 function renderJobs() {
   const el = $("jobs"); const active = state.jobs.filter(j => j.status === "waiting" || j.status === "running").length;
   $("cnt-queue").textContent = active || "";
   if (!state.jobs.length) { el.innerHTML = `<div class="empty"><strong>Hàng đợi trống</strong>Chọn kịch bản ở tab Kịch bản rồi bấm “Render đã chọn”.</div>`; return; }
   el.innerHTML = state.jobs.map(j => `<div class="job ${j.status}">
     <div><div class="name">${esc(j.title)}</div><div class="meta"><span>${j.phase && j.status === "running" ? esc(j.phase) : JOB_LABEL[j.status]}${j.status === "running" ? " · " + Math.round(j.progress * 100) + "%" : ""}</span>${j.result && j.result.voiced ? "<span>có giọng đọc</span>" : ""}${j.result ? `<span>${(j.result.blob.size / 1048576).toFixed(1)} MB · ${j.result.ext.toUpperCase()}</span>` : ""}${j.error ? `<span style="color:var(--bad)">${esc(j.error)}</span>` : ""}${j.note ? `<span style="color:var(--orange)">${esc(j.note)}</span>` : ""}</div></div>
-    <div class="row">${j.status === "done" ? `<button class="btn small primary" data-jdl="${j.id}">Tải về</button>${j.clipId ? `<button class="btn small blue" data-jfb="${j.clipId}">Chia sẻ Facebook</button>` : ""}` : ""}${j.status === "running" || j.status === "waiting" ? `<button class="btn small ghost" data-jcancel="${j.id}">Hủy</button>` : ""}${j.status === "failed" || j.status === "cancelled" ? `<button class="btn small" data-jretry="${j.id}">Thử lại</button>` : ""}</div>
+    <div class="row">${j.status === "done" ? `<button class="btn small primary" data-jdl="${j.id}">Tải về</button>${j.clipId ? `<button class="btn small blue" data-jfb="${j.clipId}">Chia sẻ Facebook</button>` : ""}` : ""}${j.status === "running" || j.status === "waiting" ? `<button class="btn small ghost" data-jcancel="${j.id}">Hủy</button>` : ""}${j.status === "failed" || j.status === "cancelled" ? `<button class="btn small" data-jretry="${j.id}">Thử lại</button>` : ""}${j.status === "skipped" ? `<button class="btn small" data-jretry="${j.id}">Vẫn render lại</button>` : ""}</div>
     <div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div></div>`).join("");
 }
 $("jobs").addEventListener("click", (e) => {
   const fb = e.target.closest("[data-jfb]"); if (fb) { openFbShare(fb.dataset.jfb); return; }
   const dl = e.target.closest("[data-jdl]"), cc = e.target.closest("[data-jcancel]"), rt = e.target.closest("[data-jretry]");
   if (dl) { const j = state.jobs.find(x => x.id === dl.dataset.jdl); if (j && j.result) saveFile(slug(j.title) + "." + j.result.ext, j.result.blob); }
-  if (cc) { const j = state.jobs.find(x => x.id === cc.dataset.jcancel); if (j) { if (j.status === "waiting") { j.status = "cancelled"; patchScript(j.scriptId, { status: "queued" }); renderJobs(); } else j.cancelled = true; } }
+  if (cc) { const j = state.jobs.find(x => x.id === cc.dataset.jcancel); if (j) { if (j.status === "waiting") { j.status = "cancelled"; patchScript(j.scriptId, { status: restStatus(j.scriptId) }); renderJobs(); } else j.cancelled = true; } }
   if (rt) { const j = state.jobs.find(x => x.id === rt.dataset.jretry); if (j) { state.jobs = state.jobs.filter(x => x !== j); enqueue([j.scriptId]); } }
 });
 $("q-conc").addEventListener("change", pump);
 $("btn-clear-jobs").addEventListener("click", () => { state.jobs = state.jobs.filter(j => j.status === "waiting" || j.status === "running"); renderJobs(); });
-$("btn-render-queued").addEventListener("click", () => { const ids = [...state.scripts.values()].filter(s => s.status === "queued").map(s => s.id); if (!ids.length) toast("Không có kịch bản nào đang chờ render."); else enqueue(ids); });
+$("btn-render-queued").addEventListener("click", () => { const ids = pendingIds(); if (!ids.length) toast("Không có kịch bản nào đang chờ render."); else enqueue(ids, { auto: true }); });
 
 let autoDone = false;
 function maybeAutoRender() {
-  if (autoDone || !state.loaded.scripts || !state.loaded.settings) return;
+  // The clip list must be in first: it tells which waiting scripts already have their clip.
+  if (autoDone || !state.loaded.scripts || !state.loaded.settings || !state.loaded.clips) return;
   autoDone = true;
-  // Scripts stuck in "rendering" from a closed tab go back to the queue.
-  [...state.scripts.values()].filter(s => s.status === "rendering").forEach(s => patchScript(s.id, { status: "queued" }));
+  const ids = pendingIds();
   if (!state.settings.autoRenderOnOpen) return;
-  const ids = [...state.scripts.values()].filter(s => s.status === "queued" || s.status === "rendering").map(s => s.id);
-  if (ids.length) { enqueue(ids); toast(`Tự render ${ids.length} kịch bản đang chờ. Xem tab Hàng đợi render.`, 5000); }
+  if (ids.length) { enqueue(ids, { auto: true }); toast(`Tự render ${ids.length} kịch bản đang chờ. Xem tab Hàng đợi render.`, 5000); }
 }
 setInterval(() => {
   const st = state.settings; if (!st.timerEnabled || !st.renderTime) return;
@@ -5881,8 +5966,8 @@ setInterval(() => {
   if (hm === st.renderTime && setInterval._day !== day) {
     setInterval._day = day;
     const renderNow = () => {
-      const ids = [...state.scripts.values()].filter(s => s.status === "queued").map(s => s.id).concat([...state.selected]);
-      if (ids.length) enqueue([...new Set(ids)]);
+      const ids = pendingIds(); if (ids.length) enqueue(ids, { auto: true });
+      if (state.selected.size) enqueue([...state.selected]);
     };
     if (LOCAL && st.enabled && cap.sample) autoWriteScripts(clamp(+st.count || 5, 1, 10), schedCats(st)).finally(renderNow);
     else renderNow();
@@ -6707,7 +6792,7 @@ $("imp-file").addEventListener("change", async (e) => {
         const id = /^[A-Za-z0-9_-]{1,100}$/.test(raw.id || "") ? raw.id : uid();
         const st = raw.status === "done" || raw.status === "rendering" ? "draft" : raw.status;
         const existed = state.scripts.has(id);
-        await putScript({ ...raw, id, status: st }); existed ? updated++ : added++;
+        await putScript({ ...raw, id, status: st, queuedAt: "", renderBy: "", renderAt: "" }); existed ? updated++ : added++;
       }
     } catch (err) { bad.push(`${f.name} (${(err && err.message) || err})`); }
   }
@@ -6767,6 +6852,6 @@ fillSelects(); renderLogoPanel(); renderList(); renderVoicePanel(); renderModelP
 ensureFonts().then(() => { pv.draw(); renderLogoPanel(); }); pv.draw();
 encInfo();
 initCaps();
-window.__codelens = { putScript, carStepHtml, carFastItems, carFastPrompt, carFastParse, carCaptionPrompt, carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withTimeline, sceneTimes, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
+window.__codelens = { state, pendingIds, coveredTitles, wantsRender, putScript, carStepHtml, carFastItems, carFastPrompt, carFastParse, carCaptionPrompt, carouselPlanPrompt, carouselSlidePrompt, normCarPlan, quickCandidates, quickSlideHtml, englishTerms, newEnglishTerms, autoPronounce, prepareVoice, SIMS, simH, simLayout, isSim, carouselVideo, renderSlide, quickSlides, normCarousel, slideEditPrompt, ttsText, withTimeline, sceneTimes, buildCues, toSrt, makeZip, toTranscript, drawFrame, normScript, withOutro, renderMp4, scriptPrompt, normStep, parseStep, stepToText, stepStarts, reviewPrompt, keepCode, planPrompt, topicsPrompt, styleFor, renderAudio, totalDur, pickEncoder };
 })();
 </script>
